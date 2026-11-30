@@ -11,7 +11,7 @@ qui tournent dessus. L'application elle-même vit dans
 | `k8s/` | Manifests Kubernetes et kustomizations |
 | `gitops/` | Applications Argo CD : `root.yaml` (installée par Ansible) déploie tout `gitops/apps/` depuis Git |
 | `scripts/` | Sauvegarde etcd, scripts de test |
-| `docs/` | Inventaire, runbooks, alerting |
+| `docs/` | Choix techniques (`docs/choix-techniques.md`), inventaire, runbooks, alerting |
 
 Démarrage rapide (depuis kube-1) :
 
