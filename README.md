@@ -1,4 +1,4 @@
-# Kube-Infra — KubeQuest2, groupe 47
+# Kube-Infras — KubeQuest2, groupe 47
 
 Dépôt **infrastructure** du projet : il décrit le cluster Kubernetes et tous les outils
 qui tournent dessus. L'application elle-même vit dans
