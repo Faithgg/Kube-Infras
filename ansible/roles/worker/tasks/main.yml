@@ -1,0 +1,15 @@
+---
+- name: Rattacher le worker au cluster
+  ansible.builtin.command: >-
+    {{ hostvars[groups['control_plane'][0]].join_command }}
+    --node-name {{ inventory_hostname }}
+  args:
+    creates: /etc/kubernetes/kubelet.conf
+
+- name: Etiqueter le noeud comme worker
+  ansible.builtin.command: >-
+    kubectl --kubeconfig {{ kubeconfig }} label node {{ inventory_hostname }}
+    node-role.kubernetes.io/worker= --overwrite
+  delegate_to: "{{ groups['control_plane'][0] }}"
+  register: label
+  changed_when: "'not labeled' not in label.stdout"

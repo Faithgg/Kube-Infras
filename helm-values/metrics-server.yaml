@@ -1,0 +1,8 @@
+# metrics-server (KQ-70) : alimente `kubectl top` et les HPA.
+# Les kubelets kubeadm servent un certificat auto-signe -> --kubelet-insecure-tls
+args:
+  - --kubelet-insecure-tls
+  - --kubelet-preferred-address-types=InternalIP
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 200Mi }

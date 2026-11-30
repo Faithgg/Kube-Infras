@@ -1,0 +1,61 @@
+---
+# Provisionne le cluster COMPLET, de machines vierges a une plateforme prete :
+#   ansible-playbook site.yml                      # tout
+#   ansible-playbook site.yml --tags cluster       # seulement Kubernetes (noeuds, kubeadm, CNI)
+#   ansible-playbook site.yml --tags platform      # seulement les composants
+#   ansible-playbook site.yml --tags monitoring    # un composant precis (storage, traefik,
+#                                                  # cert-manager, metrics-server, headlamp, etcd-backup)
+# Idempotent : relance sans effet si rien n'a change.
+
+- name: Preparer tous les noeuds (EFS, runtime, kubeadm, kubelet)
+  hosts: all
+  become: true
+  tags: [cluster]
+  roles:
+    - common
+
+- name: Initialiser le control plane et le reseau
+  hosts: control_plane
+  become: true
+  tags: [cluster]
+  roles:
+    - control_plane
+
+- name: Rattacher les workers
+  hosts: workers
+  become: true
+  tags: [cluster]
+  roles:
+    - worker
+
+- name: Verifier le cluster
+  hosts: control_plane
+  become: true
+  tags: [cluster]
+  tasks:
+    - name: Attendre que tous les noeuds soient Ready
+      ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} wait --for=condition=Ready node --all --timeout=300s
+      changed_when: false
+
+    - name: Lister les noeuds
+      ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} get nodes -o wide
+      register: nodes
+      changed_when: false
+
+    - name: Afficher les noeuds
+      ansible.builtin.debug:
+        msg: "{{ nodes.stdout_lines }}"
+
+- name: Installer la plateforme (stockage, ingress, HTTPS, observabilite, dashboard)
+  hosts: control_plane
+  become: true
+  tags: [platform]
+  roles:
+    - platform
+
+- name: Sauvegarde etcd quotidienne vers EFS
+  hosts: control_plane
+  become: true
+  tags: [platform, etcd-backup]
+  roles:
+    - etcd_backup

@@ -1,0 +1,17 @@
+[Unit]
+Description=Sauvegarde etcd
+# Attendre le reseau et le montage EFS (rattrapage au demarrage grace a Persistent=true)
+Wants=network-online.target
+After=network-online.target remote-fs.target kubelet.service
+RequiresMountsFor=/mnt/efs
+# Au plus 4 tentatives par demi-heure
+StartLimitIntervalSec=30min
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+# Juste apres le boot, etcd peut ne pas etre encore pret : on reessaie
+ExecStartPre=/bin/sleep 60
+ExecStart=/usr/local/bin/backup-etcd.sh
+Restart=on-failure
+RestartSec=2min

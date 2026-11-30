@@ -1,0 +1,38 @@
+---
+# Composants installes sur le cluster, dans l'ordre. Versions figees = reconstruction reproductible.
+# Valeurs Helm : dossier helm-values/ du depot ; manifests : dossier k8s/.
+repo_root: "{{ playbook_dir }}/.."
+kq_dir: /opt/kubequest            # copie des valeurs et manifests sur kube-1
+
+helm_version: v3.22.1
+local_path_version: v0.0.37
+
+helm_repos:
+  metrics-server: https://kubernetes-sigs.github.io/metrics-server/
+  traefik: https://traefik.github.io/charts
+  jetstack: https://charts.jetstack.io
+  prometheus-community: https://prometheus-community.github.io/helm-charts
+  grafana: https://grafana.github.io/helm-charts
+  grafana-community: https://grafana-community.github.io/helm-charts   # Loki depuis mars 2026
+  headlamp: https://kubernetes-sigs.github.io/headlamp/
+
+releases:
+  metrics_server:
+    { name: metrics-server, ns: kube-system, chart: metrics-server/metrics-server, version: 3.14.0, files: [metrics-server.yaml] }
+  traefik:
+    { name: traefik, ns: traefik, chart: traefik/traefik, version: 42.4.0, files: [traefik.yaml] }
+  cert_manager:
+    { name: cert-manager, ns: cert-manager, chart: jetstack/cert-manager, version: v1.21.3, files: [cert-manager.yaml] }
+  monitoring:
+    { name: monitoring, ns: monitoring, chart: prometheus-community/kube-prometheus-stack, version: 93.6.0, files: [monitoring.yaml], timeout: 15m }
+  loki:
+    { name: loki, ns: monitoring, chart: grafana-community/loki, version: 21.4.2, files: [loki.yaml], timeout: 10m }
+  alloy:
+    { name: alloy, ns: monitoring, chart: grafana/alloy, version: 1.16.0, files: [alloy.yaml] }
+  headlamp:
+    { name: headlamp, ns: headlamp, chart: headlamp/headlamp, version: 0.46.0, files: [headlamp.yaml] }
+
+# URLs a tester en fin d'installation (HTTPS avec certificat valide)
+public_urls:
+  - https://grafana.{{ public_ip | replace('.', '-') }}.sslip.io/login
+  - https://headlamp.{{ public_ip | replace('.', '-') }}.sslip.io/

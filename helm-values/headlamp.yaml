@@ -1,0 +1,30 @@
+# Headlamp (dashboard Kubernetes) — chart headlamp/headlamp 0.46.0
+# Choix : kubernetes-dashboard est archive depuis le 2026-01-21 (plus de correctifs) ;
+# Headlamp est son successeur officiel (SIG UI) et gere OIDC nativement (futur dex/Keycloak).
+
+# Par defaut le chart donne cluster-admin au compte de service de Headlamp : n'importe
+# quel visiteur aurait alors tous les droits. On le desactive : chaque utilisateur se
+# connecte avec SON jeton, et Headlamp n'a que les droits de ce jeton (k8s/headlamp/rbac.yaml).
+clusterRoleBinding:
+  create: false
+
+podLabels:
+  app.kubernetes.io/part-of: kubequest
+
+resources:
+  requests: { cpu: 10m, memory: 64Mi }
+  limits: { memory: 256Mi }
+
+ingress:
+  enabled: true
+  ingressClassName: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: headlamp.51-24-207-119.sslip.io
+      paths:
+        - path: /
+          type: Prefix
+  tls:
+    - secretName: headlamp-tls
+      hosts: [headlamp.51-24-207-119.sslip.io]

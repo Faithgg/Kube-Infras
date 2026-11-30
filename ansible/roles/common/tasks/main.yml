@@ -1,0 +1,121 @@
+---
+- name: Definir le nom d'hote
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+
+- name: EFS deja monte ?
+  ansible.builtin.command: findmnt -n /mnt/efs
+  register: efs_mounted
+  changed_when: false
+  failed_when: false
+
+- name: Monter EFS (entree fstab fournie avec l'instance)
+  ansible.builtin.command: mount /mnt/efs
+  when: efs_mounted.rc != 0
+
+- name: Verifier que EFS est monte (stockage persistant et sauvegardes)
+  ansible.builtin.command: findmnt -n /mnt/efs
+  changed_when: false
+
+- name: Desactiver le swap
+  ansible.builtin.command: swapoff -a
+  changed_when: false
+
+- name: Commenter le swap dans fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#].*\sswap\s.*)$'
+    replace: '#\1'
+
+- name: Charger les modules noyau au demarrage
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/k8s.conf
+    content: |
+      overlay
+      br_netfilter
+    mode: "0644"
+
+- name: Charger les modules noyau maintenant
+  ansible.builtin.command: modprobe {{ item }}
+  loop: [overlay, br_netfilter]
+  changed_when: false
+
+- name: Parametres sysctl requis par Kubernetes
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-k8s.conf
+    content: |
+      net.bridge.bridge-nf-call-iptables  = 1
+      net.bridge.bridge-nf-call-ip6tables = 1
+      net.ipv4.ip_forward                 = 1
+    mode: "0644"
+  notify: Recharger sysctl
+
+- name: Appliquer sysctl avant de continuer
+  ansible.builtin.meta: flush_handlers
+
+- name: Installer les outils reseau et containerd
+  ansible.builtin.dnf:
+    name:
+      - iproute-tc
+      - iptables-nft
+      - socat
+      - conntrack-tools
+      - containerd
+    state: present
+
+- name: Creer le dossier de configuration de containerd
+  ansible.builtin.file:
+    path: /etc/containerd
+    state: directory
+    mode: "0755"
+
+- name: Generer la configuration par defaut de containerd
+  ansible.builtin.shell: containerd config default > /etc/containerd/config.toml
+  args:
+    creates: /etc/containerd/config.toml
+  notify: Redemarrer containerd
+
+- name: Utiliser le cgroup driver systemd
+  ansible.builtin.replace:
+    path: /etc/containerd/config.toml
+    regexp: 'SystemdCgroup = false'
+    replace: 'SystemdCgroup = true'
+  notify: Redemarrer containerd
+
+- name: Activer containerd
+  ansible.builtin.systemd_service:
+    name: containerd
+    enabled: true
+    state: started
+
+- name: Redemarrer containerd si sa configuration a change
+  ansible.builtin.meta: flush_handlers
+
+- name: Depot Kubernetes
+  ansible.builtin.yum_repository:
+    name: kubernetes
+    description: Kubernetes
+    baseurl: "https://pkgs.k8s.io/core:/stable:/{{ k8s_minor }}/rpm/"
+    gpgcheck: true
+    gpgkey: "https://pkgs.k8s.io/core:/stable:/{{ k8s_minor }}/rpm/repodata/repomd.xml.key"
+    exclude:
+      - kubelet
+      - kubeadm
+      - kubectl
+      - cri-tools
+      - kubernetes-cni
+
+- name: Installer kubelet, kubeadm et kubectl
+  ansible.builtin.dnf:
+    name:
+      - kubelet
+      - kubeadm
+      - kubectl
+    state: present
+    disable_excludes: kubernetes
+
+- name: Activer kubelet
+  ansible.builtin.systemd_service:
+    name: kubelet
+    enabled: true
+    state: started

@@ -1,0 +1,144 @@
+# kube-prometheus-stack (KQ-71), version allegee pour des noeuds de 4 Go.
+# Release "monitoring", namespace "monitoring".
+
+# kubeadm fait ecouter etcd, scheduler, controller-manager et kube-proxy sur 127.0.0.1 :
+# Prometheus ne peut pas les joindre, on desactive leur scrape et les alertes associees
+# (sinon KubeSchedulerDown & co. se declenchent en permanence).
+kubeEtcd: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeProxy: { enabled: false }
+defaultRules:
+  rules:
+    etcd: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeControllerManager: false
+    kubeProxy: false
+
+prometheusOperator:
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    retentionSize: 1500MB          # garde-fou EFS (limite de 20 Go pour tout le groupe)
+    scrapeInterval: 60s
+    resources:
+      requests: { cpu: 100m, memory: 400Mi }
+      limits: { memory: 1Gi }
+    # Prend aussi les ServiceMonitor / PrometheusRule des futures applis (sans le label release)
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path   # EFS partage : survit au deplacement du pod et a l'arret de 21h
+          accessModes: [ReadWriteOnce]
+          resources: { requests: { storage: 2Gi } }
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 128Mi }
+
+kube-state-metrics:
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 128Mi }
+
+prometheus-node-exporter:
+  # Defauts du chart + collecteur textfile : lit les metriques de sauvegarde etcd
+  # ecrites par scripts/backup-etcd.sh dans /var/lib/node_exporter/textfile (sur kube-1)
+  extraArgs:
+    - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
+    - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs)$
+    - --collector.textfile.directory=/host/root/var/lib/node_exporter/textfile
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 64Mi }
+
+grafana:
+  admin:
+    existingSecret: grafana-admin  # cree par scripts/install-monitoring.sh (mot de passe aleatoire)
+    userKey: admin-user
+    passwordKey: admin-password
+  persistence:
+    enabled: false                 # dashboards et datasources provisionnes : rien a sauvegarder
+    # Base SQLite en memoire (tmpfs) : videe a chaque reboot. Le 2026-11-29, la base sur
+    # emptyDir disque, abimee par l'arret brutal de 21h, bloquait Grafana au demarrage
+    # (CrashLoopBackOff "Datasource provisioning error: data source not found").
+    inMemory:
+      enabled: true
+      sizeLimit: 64Mi
+  resources:
+    requests: { cpu: 50m, memory: 200Mi }
+    limits: { memory: 512Mi }        # 256Mi -> OOMKilled au demarrage (2026-11-20)
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+    hosts: [grafana.51-24-207-119.sslip.io]
+    tls:
+      - secretName: grafana-tls
+        hosts: [grafana.51-24-207-119.sslip.io]
+  additionalDataSources:
+    - name: Loki
+      uid: loki                    # reference par le tableau de bord KubeQuest
+      type: loki
+      access: proxy
+      url: http://loki.monitoring.svc:3100
+
+# Alerte sur la limite EFS (KQ-42). EFS annonce une taille de 8 Eo : on regarde l'espace
+# utilise (size - avail). Les 3 noeuds voient le meme volume -> max().
+additionalPrometheusRulesMap:
+  efs:
+    groups:
+      - name: efs
+        rules:
+          - record: efs:used_bytes
+            expr: max(node_filesystem_size_bytes{mountpoint="/mnt/efs"} - node_filesystem_avail_bytes{mountpoint="/mnt/efs"})
+          - alert: EfsUsageHigh
+            expr: efs:used_bytes > 16e9
+            for: 10m
+            labels: { severity: warning }
+            annotations:
+              summary: "EFS au-dessus de 16 Go (80 % de la limite de 20 Go)"
+              description: "Usage actuel : {{ $value | humanize1024 }}o. Verifier avec : sudo du -sh /mnt/efs/*"
+          - alert: EfsUsageCritical
+            expr: efs:used_bytes > 19e9
+            for: 5m
+            labels: { severity: critical }
+            annotations:
+              summary: "EFS au-dessus de 19 Go : passage en lecture seule imminent"
+              description: "Usage actuel : {{ $value | humanize1024 }}o."
+          - alert: EfsMetricsMissing
+            expr: absent(node_filesystem_size_bytes{mountpoint="/mnt/efs"})
+            for: 15m
+            labels: { severity: warning }
+            annotations:
+              summary: "Aucune metrique pour /mnt/efs (montage absent ou node-exporter ne le voit pas)"
+  etcd-backup:
+    groups:
+      - name: etcd-backup
+        rules:
+          # Le timer a Persistent=true : au demarrage du matin, une sauvegarde manquee est
+          # rattrapee en quelques minutes. Au-dela de 26 h, quelque chose ne va pas.
+          - alert: EtcdBackupTooOld
+            expr: time() - max(etcd_backup_last_success_timestamp_seconds) > 26 * 3600
+            for: 30m
+            labels: { severity: warning }
+            annotations:
+              summary: "Derniere sauvegarde etcd vieille de {{ $value | humanizeDuration }}"
+              description: "Verifier sur kube-1 : systemctl status backup-etcd.timer backup-etcd.service"
+          - alert: EtcdBackupMetricsMissing
+            expr: absent(etcd_backup_last_success_timestamp_seconds)
+            for: 1h
+            labels: { severity: warning }
+            annotations:
+              summary: "Aucune metrique de sauvegarde etcd (script pas a jour ou textfile collector absent)"

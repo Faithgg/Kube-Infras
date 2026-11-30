@@ -1,0 +1,38 @@
+---
+# Detruit le cluster (kubeadm reset) pour pouvoir le reconstruire avec site.yml.
+# Usage : ansible-playbook reset.yml -e confirm=yes
+- name: Detruire le cluster Kubernetes
+  hosts: all
+  become: true
+  tasks:
+    - name: Exiger une confirmation explicite
+      ansible.builtin.assert:
+        that: confirm | default('no') == 'yes'
+        fail_msg: "Operation destructive : relancer avec -e confirm=yes"
+
+    - name: kubeadm reset
+      ansible.builtin.command: kubeadm reset -f
+      register: reset
+      changed_when: true
+      failed_when: false
+
+    - name: Supprimer la configuration CNI et les kubeconfig
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/cni/net.d
+        - /root/.kube
+        - /home/{{ ansible_user }}/.kube
+        - /home/ssm-user/.kube
+
+    - name: Vider les regles iptables laissees par kube-proxy et Calico
+      ansible.builtin.shell: |
+        iptables -F && iptables -t nat -F && iptables -t mangle -F && iptables -X
+      changed_when: true
+      failed_when: false
+
+    - name: Redemarrer containerd
+      ansible.builtin.systemd_service:
+        name: containerd
+        state: restarted

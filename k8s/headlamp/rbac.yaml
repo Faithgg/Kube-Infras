@@ -1,0 +1,62 @@
+# Comptes de connexion a Headlamp (en attendant OIDC dex/Keycloak).
+# Aucun jeton permanent n'est stocke : on genere un jeton qui expire avec
+#   kubectl -n headlamp create token headlamp-viewer --duration=8h
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: headlamp-viewer
+  namespace: headlamp
+  labels:
+    app.kubernetes.io/name: headlamp
+    app.kubernetes.io/component: access
+    app.kubernetes.io/part-of: kubequest
+    app.kubernetes.io/managed-by: kubectl
+---
+# Lecture seule sur tout le cluster (role "view" integre : pas d'acces aux Secrets)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: headlamp-viewer
+  labels:
+    app.kubernetes.io/name: headlamp
+    app.kubernetes.io/component: access
+    app.kubernetes.io/part-of: kubequest
+    app.kubernetes.io/managed-by: kubectl
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: headlamp-viewer
+    namespace: headlamp
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: headlamp-admin
+  namespace: headlamp
+  labels:
+    app.kubernetes.io/name: headlamp
+    app.kubernetes.io/component: access
+    app.kubernetes.io/part-of: kubequest
+    app.kubernetes.io/managed-by: kubectl
+---
+# Administration complete : jeton a generer seulement pour une intervention, duree courte
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: headlamp-admin
+  labels:
+    app.kubernetes.io/name: headlamp
+    app.kubernetes.io/component: access
+    app.kubernetes.io/part-of: kubequest
+    app.kubernetes.io/managed-by: kubectl
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: headlamp-admin
+    namespace: headlamp

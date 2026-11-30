@@ -1,0 +1,22 @@
+# Traefik epingle sur node-1 (seul noeud avec une IP publique fixe), en hostPort 80/443
+deployment:
+  replicas: 1
+nodeSelector:
+  kubernetes.io/hostname: kube-1
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+ports:
+  web:
+    hostPort: 80
+  websecure:
+    hostPort: 443
+service:
+  spec: { type: ClusterIP }
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 256Mi }

@@ -1,0 +1,9 @@
+[Unit]
+Description=Sauvegarde etcd quotidienne (avant l'arret de 21h)
+
+[Timer]
+OnCalendar=*-*-* 20:30:00 Europe/Paris
+Persistent=true
+
+[Install]
+WantedBy=timers.target

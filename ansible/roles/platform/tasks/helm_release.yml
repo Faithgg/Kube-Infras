@@ -1,0 +1,29 @@
+---
+# Installe ou met a jour une release Helm, de facon idempotente sans collection externe :
+# une empreinte (chart + version + contenu des valeurs) est enregistree comme description
+# de la release ; si elle n'a pas change, on ne relance pas helm.
+# Variables : rel (entree de `releases`), extra_values (fichiers en plus, optionnel)
+- name: "{{ rel.name }} : empreinte de la configuration souhaitee"
+  vars:
+    paths: "{{ (rel.files + (extra_values | default([]))) | map('regex_replace', '^', repo_root ~ '/helm-values/') | list }}"
+  ansible.builtin.set_fact:
+    rel_files: "{{ rel.files + (extra_values | default([])) }}"
+    rel_hash: "kq-{{ (rel.chart ~ rel.version ~ (query('ansible.builtin.file', *paths) | join(''))) | hash('sha1') }}"
+
+- name: "{{ rel.name }} : derniere revision installee"
+  ansible.builtin.command: >-
+    helm --kubeconfig {{ kubeconfig }} history {{ rel.name }} -n {{ rel.ns }} --max 1 -o json
+  register: rel_history
+  changed_when: false
+  failed_when: false
+
+- name: "{{ rel.name }} : helm upgrade --install {{ rel.chart }} {{ rel.version }}"
+  ansible.builtin.command: >-
+    helm --kubeconfig {{ kubeconfig }} upgrade --install {{ rel.name }} {{ rel.chart }}
+    --version {{ rel.version }} -n {{ rel.ns }} --create-namespace
+    {% for f in rel_files %}-f {{ kq_dir }}/helm-values/{{ f }} {% endfor %}
+    --description {{ rel_hash }} --wait --timeout {{ rel.timeout | default('5m') }}
+  when: >-
+    rel_history.rc != 0 or
+    (rel_history.stdout | from_json | last).description != rel_hash or
+    (rel_history.stdout | from_json | last).status != 'deployed'

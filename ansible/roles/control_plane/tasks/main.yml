@@ -1,0 +1,68 @@
+---
+- name: Initialiser le control plane
+  ansible.builtin.command: >-
+    kubeadm init
+    --apiserver-advertise-address={{ ansible_host }}
+    --pod-network-cidr={{ pod_network_cidr }}
+    --apiserver-cert-extra-sans=127.0.0.1,localhost,{{ public_ip }}
+    --node-name {{ inventory_hostname }}
+  args:
+    creates: /etc/kubernetes/admin.conf
+
+- name: Utilisateur des sessions SSM present ?
+  ansible.builtin.stat:
+    path: /home/ssm-user
+  register: ssm_home
+
+- name: Utilisateurs qui recoivent le kubeconfig administrateur
+  ansible.builtin.set_fact:
+    kube_users: >-
+      {{ [{'user': 'root', 'home': '/root'}, {'user': ansible_user, 'home': '/home/' ~ ansible_user}]
+         + ([{'user': 'ssm-user', 'home': '/home/ssm-user'}] if ssm_home.stat.exists else []) }}
+
+- name: Creer les dossiers .kube
+  ansible.builtin.file:
+    path: "{{ item.home }}/.kube"
+    state: directory
+    owner: "{{ item.user }}"
+    group: "{{ item.user }}"
+    mode: "0700"
+  loop: "{{ kube_users }}"
+
+- name: Copier le kubeconfig administrateur
+  ansible.builtin.copy:
+    src: "{{ kubeconfig }}"
+    dest: "{{ item.home }}/.kube/config"
+    remote_src: true
+    owner: "{{ item.user }}"
+    group: "{{ item.user }}"
+    mode: "0600"
+  loop: "{{ kube_users }}"
+
+- name: Verifier si Calico est deja installe
+  ansible.builtin.command: >-
+    kubectl --kubeconfig {{ kubeconfig }} -n kube-system get daemonset calico-node
+  register: calico_present
+  changed_when: false
+  failed_when: false
+
+- name: Installer Calico (CNI)
+  ansible.builtin.command: >-
+    kubectl --kubeconfig {{ kubeconfig }} apply -f
+    https://raw.githubusercontent.com/projectcalico/calico/{{ calico_version }}/manifests/calico.yaml
+  when: calico_present.rc != 0
+
+- name: Attendre que le control plane soit Ready
+  ansible.builtin.command: >-
+    kubectl --kubeconfig {{ kubeconfig }} wait --for=condition=Ready
+    node/{{ inventory_hostname }} --timeout=300s
+  changed_when: false
+
+- name: Generer la commande de rattachement des workers
+  ansible.builtin.command: kubeadm token create --ttl 15m --print-join-command
+  register: join
+  changed_when: false
+
+- name: Memoriser la commande de rattachement
+  ansible.builtin.set_fact:
+    join_command: "{{ join.stdout }}"

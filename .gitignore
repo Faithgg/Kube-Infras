@@ -1,0 +1,17 @@
+# Documents de l'ecole (droits Epitech, ne pas publier)
+*.pdf
+
+# Systeme / editeurs
+.DS_Store
+.vscode/
+.idea/
+
+# Journaux d'execution Ansible
+*.log
+*.retry
+
+# Secrets : rien en clair dans le depot (Sealed Secrets a venir)
+*.key
+*.pem
+kubeconfig*
+.env

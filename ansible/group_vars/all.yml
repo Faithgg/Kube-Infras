@@ -1,0 +1,9 @@
+# Versions figees pour que la reconstruction soit reproductible
+k8s_minor: "v1.37"
+calico_version: "v3.33.0"
+
+# Reseau
+pod_network_cidr: "192.168.0.0/16"   # plage Calico par defaut, distincte du VPC (10.0.0.0/24)
+public_ip: "51.24.207.119"           # Elastic IP de kube-1, ajoutee au certificat de l'API
+
+kubeconfig: /etc/kubernetes/admin.conf

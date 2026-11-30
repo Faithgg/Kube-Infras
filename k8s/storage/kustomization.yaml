@@ -1,0 +1,24 @@
+# Stockage persistant sur EFS : local-path-provisioner (manifest officiel, version figee)
+# en mode "systeme de fichiers partage" : les volumes sont crees dans /mnt/efs/k8s et ne
+# sont lies a aucun noeud (un pod peut etre replanifie n'importe ou et retrouve ses donnees).
+# Applique par Ansible : kubectl apply -k k8s/storage
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.37/deploy/local-path-storage.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: kubequest
+    includeSelectors: false
+patches:
+  - target: { kind: ConfigMap, name: local-path-config }
+    patch: |-
+      - op: replace
+        path: /data/config.json
+        value: '{"sharedFileSystemPath":"/mnt/efs/k8s"}'
+  - target: { kind: StorageClass, name: local-path }
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          storageclass.kubernetes.io/is-default-class: "true"

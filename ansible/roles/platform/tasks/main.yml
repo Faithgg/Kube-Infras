@@ -1,0 +1,182 @@
+---
+# Composants du cluster, installes depuis kube-1 avec Helm et kubectl.
+# Chaque bloc a un tag : ansible-playbook site.yml --tags monitoring (par exemple).
+
+- name: Helm installe en version figee
+  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp]
+  block:
+    - name: Version de Helm presente
+      ansible.builtin.command: helm version --short
+      register: helm_current
+      changed_when: false
+      failed_when: false
+
+    - name: Telecharger Helm {{ helm_version }} (ARM64)
+      ansible.builtin.unarchive:
+        src: https://get.helm.sh/helm-{{ helm_version }}-linux-arm64.tar.gz
+        dest: /tmp
+        remote_src: true
+      when: helm_version not in (helm_current.stdout | default(''))
+
+    - name: Installer Helm dans /usr/local/bin
+      ansible.builtin.copy:
+        src: /tmp/linux-arm64/helm
+        dest: /usr/local/bin/helm
+        remote_src: true
+        mode: "0755"
+      when: helm_version not in (helm_current.stdout | default(''))
+
+    - name: Depots Helm
+      ansible.builtin.command: helm repo add {{ item.key }} {{ item.value }} --force-update
+      loop: "{{ helm_repos | dict2items }}"
+      changed_when: false
+
+    - name: Mettre a jour l'index des depots
+      ansible.builtin.command: helm repo update
+      changed_when: false
+
+    - name: Copier les valeurs Helm et les manifests sur kube-1
+      ansible.builtin.copy:
+        src: "{{ repo_root }}/{{ item }}"
+        dest: "{{ kq_dir }}/"
+        mode: "0644"
+        directory_mode: "0755"
+      loop: [helm-values, k8s]
+
+# ---------------------------------------------------------------- stockage EFS
+- name: Stockage persistant sur EFS (local-path-provisioner)
+  tags: [storage]
+  block:
+    - name: Dossiers sur EFS
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: [/mnt/efs/k8s, /mnt/efs/backups/etcd]
+
+    # Manifest officiel + patchs (dossier EFS partage, StorageClass par defaut) : k8s/storage
+    - name: local-path-provisioner {{ local_path_version }} (kustomize)
+      ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} apply -k {{ kq_dir }}/k8s/storage
+      register: lp_apply
+      changed_when: "' created' in lp_apply.stdout or ' configured' in lp_apply.stdout"
+
+    - name: Redemarrer le provisioner si sa configuration a change
+      ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} -n local-path-storage rollout restart deploy local-path-provisioner
+      when: "'configmap/local-path-config configured' in lp_apply.stdout"
+
+    - name: Attendre le provisioner
+      ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} -n local-path-storage rollout status deploy local-path-provisioner --timeout=180s
+      changed_when: false
+
+# ---------------------------------------------------------------- metriques
+- name: metrics-server
+  tags: [metrics-server]
+  ansible.builtin.import_tasks: helm_release.yml
+  vars: { rel: "{{ releases.metrics_server }}" }
+
+# ---------------------------------------------------------------- exposition
+- name: Ingress Traefik (hostPort 80/443 sur kube-1)
+  tags: [traefik]
+  ansible.builtin.import_tasks: helm_release.yml
+  vars: { rel: "{{ releases.traefik }}" }
+
+- name: cert-manager et emetteurs Let's Encrypt
+  tags: [cert-manager]
+  block:
+    - name: cert-manager
+      ansible.builtin.import_tasks: helm_release.yml
+      vars: { rel: "{{ releases.cert_manager }}" }
+
+    - name: ClusterIssuers staging et prod (le webhook peut mettre quelques secondes a repondre)
+      ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} apply -f {{ kq_dir }}/k8s/cert-manager/
+      register: issuers
+      changed_when: "' created' in issuers.stdout or ' configured' in issuers.stdout"
+      retries: 12
+      delay: 10
+      until: issuers.rc == 0
+
+# ---------------------------------------------------------------- observabilite
+- name: Observabilite (Prometheus, Grafana, Alertmanager, Loki, Alloy)
+  tags: [monitoring]
+  block:
+    - name: Namespace monitoring
+      ansible.builtin.shell: >-
+        kubectl --kubeconfig {{ kubeconfig }} create namespace monitoring --dry-run=client -o yaml
+        | kubectl --kubeconfig {{ kubeconfig }} apply -f -
+      register: ns_mon
+      changed_when: "' created' in ns_mon.stdout"
+
+    - name: Mot de passe admin Grafana present ?
+      ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} -n monitoring get secret grafana-admin
+      register: grafana_secret
+      changed_when: false
+      failed_when: false
+
+    - name: Generer le mot de passe admin Grafana (une seule fois, jamais dans le depot)
+      ansible.builtin.shell: >-
+        kubectl --kubeconfig {{ kubeconfig }} -n monitoring create secret generic grafana-admin
+        --from-literal=admin-user=admin --from-literal=admin-password="$(openssl rand -base64 18)"
+      when: grafana_secret.rc != 0
+      no_log: true
+
+    - name: Webhook Discord configure ? (notifications optionnelles, docs/alerting.md)
+      ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} -n monitoring get secret alertmanager-discord
+      register: discord_secret
+      changed_when: false
+      failed_when: false
+
+    - name: kube-prometheus-stack
+      ansible.builtin.import_tasks: helm_release.yml
+      vars:
+        rel: "{{ releases.monitoring }}"
+        extra_values: "{{ ['alertmanager-discord.yaml'] if discord_secret.rc == 0 else [] }}"
+
+    - name: Loki
+      ansible.builtin.import_tasks: helm_release.yml
+      vars: { rel: "{{ releases.loki }}" }
+
+    - name: Alloy
+      ansible.builtin.import_tasks: helm_release.yml
+      vars: { rel: "{{ releases.alloy }}" }
+
+    - name: Tableau de bord KubeQuest
+      ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} apply -f {{ kq_dir }}/k8s/monitoring/
+      register: dash
+      changed_when: "' created' in dash.stdout or ' configured' in dash.stdout"
+
+# ---------------------------------------------------------------- dashboard
+- name: Headlamp
+  tags: [headlamp]
+  block:
+    - name: Headlamp
+      ansible.builtin.import_tasks: helm_release.yml
+      vars: { rel: "{{ releases.headlamp }}" }
+
+    - name: Comptes de connexion Headlamp (lecture seule / admin)
+      ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} apply -f {{ kq_dir }}/k8s/headlamp/
+      register: hl_rbac
+      changed_when: "' created' in hl_rbac.stdout or ' configured' in hl_rbac.stdout"
+
+    - name: Label du namespace
+      ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} label namespace headlamp app.kubernetes.io/part-of=kubequest --overwrite
+      register: hl_label
+      changed_when: "'not labeled' not in hl_label.stdout"
+
+# ---------------------------------------------------------------- verifications
+- name: Verifications finales
+  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp]
+  block:
+    - name: Tous les Deployments disponibles
+      ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} wait --for=condition=Available deployment --all -A --timeout=600s
+      changed_when: false
+
+    - name: URLs publiques en HTTPS avec certificat valide (emission Let's Encrypt ~1 min)
+      ansible.builtin.uri:
+        url: "{{ item }}"
+        validate_certs: true
+        status_code: 200
+      loop: "{{ public_urls }}"
+      register: https_check
+      retries: 20
+      delay: 15
+      until: https_check.status == 200

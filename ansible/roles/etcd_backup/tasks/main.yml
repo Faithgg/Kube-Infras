@@ -1,0 +1,77 @@
+---
+# Sauvegarde etcd quotidienne vers EFS (KQ-51) : etcdctl/etcdutl a la version d'etcd,
+# script + timer systemd. Remplace scripts/install-backup.sh. Procedure : docs/runbook-etcd.md
+- name: Version d'etcd du cluster (image du pod statique)
+  ansible.builtin.command: >-
+    kubectl --kubeconfig {{ kubeconfig }} -n kube-system get pod -l component=etcd
+    -o jsonpath={.items[0].spec.containers[0].image}
+  register: etcd_image
+  changed_when: false
+
+- name: Retenir la version (ex. registry.k8s.io/etcd:3.7.0-0 -> 3.7.0)
+  ansible.builtin.set_fact:
+    etcd_version: "{{ etcd_image.stdout | regex_replace('^.*:v?', '') | regex_replace('-.*$', '') }}"
+
+- name: Version d'etcdutl installee
+  ansible.builtin.command: /usr/local/bin/etcdutl version
+  register: etcdutl_current
+  changed_when: false
+  failed_when: false
+
+- name: Installer etcdctl et etcdutl {{ etcd_version }} (ARM64)
+  when: >-
+    ('etcdutl version: ' ~ etcd_version) not in (etcdutl_current.stdout | default(''))
+  block:
+    - name: Telecharger etcd {{ etcd_version }}
+      ansible.builtin.unarchive:
+        src: https://github.com/etcd-io/etcd/releases/download/v{{ etcd_version }}/etcd-v{{ etcd_version }}-linux-arm64.tar.gz
+        dest: /tmp
+        remote_src: true
+
+    - name: Copier les binaires
+      ansible.builtin.copy:
+        src: /tmp/etcd-v{{ etcd_version }}-linux-arm64/{{ item }}
+        dest: /usr/local/bin/{{ item }}
+        remote_src: true
+        mode: "0755"
+      loop: [etcdctl, etcdutl]
+
+- name: Dossiers de sauvegarde et de metriques
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [/mnt/efs/backups/etcd, /var/lib/node_exporter/textfile]
+
+- name: Script de sauvegarde
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/backup-etcd.sh"
+    dest: /usr/local/bin/backup-etcd.sh
+    mode: "0755"
+
+- name: Unites systemd (service + timer 20h30, rattrapage au demarrage)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/systemd/{{ item }}"
+    dest: /etc/systemd/system/{{ item }}
+    mode: "0644"
+  loop: [backup-etcd.service, backup-etcd.timer]
+  register: units
+
+- name: Activer le timer
+  ansible.builtin.systemd_service:
+    name: backup-etcd.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ units is changed }}"
+
+# Apres une reconstruction, les sauvegardes de l'ancien cluster sont encore sur EFS :
+# on ne compte que celles plus recentes que la CA etcd (creee par kubeadm init).
+- name: Une sauvegarde de CE cluster existe ?
+  ansible.builtin.command: >-
+    find /mnt/efs/backups/etcd -name 'etcd-*.db' -newer /etc/kubernetes/pki/etcd/ca.crt
+  register: backups
+  changed_when: false
+
+- name: Premiere sauvegarde immediate (cluster neuf)
+  ansible.builtin.command: /usr/local/bin/backup-etcd.sh
+  when: backups.stdout | length == 0
