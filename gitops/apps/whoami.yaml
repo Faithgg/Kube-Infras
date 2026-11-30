@@ -1,0 +1,18 @@
+# Demo GitOps : k8s/whoami (kustomize) synchronise en continu depuis Git.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: whoami
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Faithgg/Kube-Infra.git
+    targetRevision: main
+    path: k8s/whoami
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: whoami
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }   # selfHeal : annule les modifs manuelles
+    syncOptions: [CreateNamespace=true]

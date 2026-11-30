@@ -9,6 +9,7 @@ qui tournent dessus. L'application elle-même vit dans
 | `ansible/` | Provisionnement complet : 3 nœuds AWS → cluster kubeadm → plateforme (voir `ansible/README.md`) |
 | `helm-values/` | Valeurs des charts Helm (Traefik, cert-manager, monitoring, Loki, Alloy, Headlamp…) |
 | `k8s/` | Manifests Kubernetes et kustomizations |
+| `gitops/` | Applications Argo CD : `root.yaml` (installée par Ansible) déploie tout `gitops/apps/` depuis Git |
 | `scripts/` | Sauvegarde etcd, scripts de test |
 | `docs/` | Inventaire, runbooks, alerting |
 

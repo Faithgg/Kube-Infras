@@ -20,7 +20,7 @@ seulement `ansible-core`, `kubectl` et `helm` (installé par le playbook).
 | 2 | `control_plane` | kube-1 | `kubeadm init` (IP publique dans le certificat de l'API), kubeconfig, Calico `v3.33.0` |
 | 3 | `worker` | kube-2, kube-3 | `kubeadm join` + label `worker` |
 | 4 | — | kube-1 | attend les 3 nœuds `Ready` |
-| 5 | `platform` | kube-1 | local-path sur EFS (StorageClass par défaut), metrics-server, Traefik (hostPort 80/443), cert-manager + ClusterIssuers Let's Encrypt, kube-prometheus-stack + Loki + Alloy + tableau de bord, Headlamp ; puis vérifie que tout est `Available` et que Grafana/Headlamp répondent en HTTPS |
+| 5 | `platform` | kube-1 | local-path sur EFS (StorageClass par défaut), metrics-server, Traefik (hostPort 80/443), cert-manager + ClusterIssuers Let's Encrypt, kube-prometheus-stack + Loki + Alloy + tableau de bord, Headlamp, Argo CD + application racine `gitops/root.yaml` ; puis vérifie que tout est `Available` et que Grafana/Headlamp/Argo CD répondent en HTTPS |
 | 6 | `etcd_backup` | kube-1 | etcdctl/etcdutl à la version d'etcd, script + timer systemd 20h30, première sauvegarde |
 
 Versions figées : `group_vars/all.yml` (Kubernetes, Calico) et
@@ -33,7 +33,7 @@ Versions figées : `group_vars/all.yml` (Kubernetes, Calico) et
 ansible-playbook site.yml --tags cluster        # seulement Kubernetes
 ansible-playbook site.yml --tags platform       # seulement les composants
 ansible-playbook site.yml --tags monitoring     # un composant : storage, metrics-server, traefik,
-                                                # cert-manager, monitoring, headlamp, etcd-backup
+                                                # cert-manager, monitoring, headlamp, argocd, etcd-backup
 ```
 
 ## Idempotence

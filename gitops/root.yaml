@@ -1,0 +1,18 @@
+# Application racine ("app of apps") : la seule declaree a la main (par Ansible).
+# Elle deploie toutes les Applications du dossier gitops/apps/ de ce depot.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Faithgg/Kube-Infra.git
+    targetRevision: main
+    path: gitops/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }

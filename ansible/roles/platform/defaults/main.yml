@@ -15,6 +15,7 @@ helm_repos:
   grafana: https://grafana.github.io/helm-charts
   grafana-community: https://grafana-community.github.io/helm-charts   # Loki depuis mars 2026
   headlamp: https://kubernetes-sigs.github.io/headlamp/
+  argo: https://argoproj.github.io/argo-helm
 
 releases:
   metrics_server:
@@ -31,8 +32,11 @@ releases:
     { name: alloy, ns: monitoring, chart: grafana/alloy, version: 1.16.0, files: [alloy.yaml] }
   headlamp:
     { name: headlamp, ns: headlamp, chart: headlamp/headlamp, version: 0.46.0, files: [headlamp.yaml] }
+  argocd:
+    { name: argocd, ns: argocd, chart: argo/argo-cd, version: 10.20.0, files: [argocd.yaml], timeout: 10m }
 
 # URLs a tester en fin d'installation (HTTPS avec certificat valide)
 public_urls:
   - https://grafana.{{ public_ip | replace('.', '-') }}.sslip.io/login
   - https://headlamp.{{ public_ip | replace('.', '-') }}.sslip.io/
+  - https://argocd.{{ public_ip | replace('.', '-') }}.sslip.io/

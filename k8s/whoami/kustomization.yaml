@@ -1,0 +1,10 @@
+# Application de demonstration GitOps : deployee par Argo CD (gitops/apps/whoami.yaml).
+# Modifier replicas ici + git push => Argo CD met le cluster a jour tout seul.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: whoami
+resources:
+  - whoami.yaml
+labels:
+  - pairs: { app.kubernetes.io/part-of: kubequest }
+    includeSelectors: false

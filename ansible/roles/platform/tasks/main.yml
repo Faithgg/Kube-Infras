@@ -3,7 +3,7 @@
 # Chaque bloc a un tag : ansible-playbook site.yml --tags monitoring (par exemple).
 
 - name: Helm installe en version figee
-  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp]
+  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp, argocd]
   block:
     - name: Version de Helm presente
       ansible.builtin.command: helm version --short
@@ -41,7 +41,7 @@
         dest: "{{ kq_dir }}/"
         mode: "0644"
         directory_mode: "0755"
-      loop: [helm-values, k8s]
+      loop: [helm-values, k8s, gitops]
 
 # ---------------------------------------------------------------- stockage EFS
 - name: Stockage persistant sur EFS (local-path-provisioner)
@@ -162,9 +162,23 @@
       register: hl_label
       changed_when: "'not labeled' not in hl_label.stdout"
 
+# ---------------------------------------------------------------- GitOps
+- name: Argo CD (GitOps)
+  tags: [argocd]
+  block:
+    - name: Argo CD
+      ansible.builtin.import_tasks: helm_release.yml
+      vars: { rel: "{{ releases.argocd }}" }
+
+    # Seule Application declaree a la main : elle deploie tout gitops/apps/ depuis Git
+    - name: Application racine (app of apps)
+      ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} apply -f {{ kq_dir }}/gitops/root.yaml
+      register: argo_root
+      changed_when: "' created' in argo_root.stdout or ' configured' in argo_root.stdout"
+
 # ---------------------------------------------------------------- verifications
 - name: Verifications finales
-  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp]
+  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp, argocd]
   block:
     - name: Tous les Deployments disponibles
       ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} wait --for=condition=Available deployment --all -A --timeout=600s
