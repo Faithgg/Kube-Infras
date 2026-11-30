@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: Kube-app-deployment
+  labels:
+    app.kubernetes.io/name: Kube-app
+    app.kubernetes.io/part-of: kube-project
+spec:
+  replicas: 2 
+  selector:
+    matchLabels:
+      app: Kube-app
+  template:
+    metadata:
+      labels:
+        app: Kube-app
+    spec:
+      containers:
+      - name: #Keep
+        image: #Keep
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: "50m"
+            memory: "64Mi"
+          limits:
+            cpu: "100m"
+            memory: "128Mi"
+        # Sonde pour vérifier que le conteneur est prêt à recevoir du trafic
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 3
+          periodSeconds: 5
