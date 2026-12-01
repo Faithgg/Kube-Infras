@@ -1,36 +1,43 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: Kube-app-deployment
+  name: kube-app-deployment
   labels:
-    app.kubernetes.io/name: Kube-app
+    app.kubernetes.io/name: kube-app
     app.kubernetes.io/part-of: kube-project
 spec:
-  replicas: 2 
+  replicas: 2
   selector:
     matchLabels:
-      app: Kube-app
+      app: kube-app
   template:
     metadata:
       labels:
-        app: Kube-app
+        app: kube-app
     spec:
+      imagePullSecrets:
+        - name: dockerhub-secret
       containers:
-      - name: kube-app
-        image: faithgot/kube-app:latest
-        ports:
-        - containerPort: 80
-        resources:
-          requests:
-            cpu: "50m"
-            memory: "64Mi"
-          limits:
-            cpu: "100m"
-            memory: "128Mi"
-        # Sonde pour vérifier que le conteneur est prêt à recevoir du trafic
-        readinessProbe:
-          httpGet:
-            path: /
-            port: 80
-          initialDelaySeconds: 3
-          periodSeconds: 5
+        - name: kube-app
+          image: docker.io/faithgot/kube-app:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 80
+          envFrom:
+            - configMapRef:
+                name: kube-app-config
+            - secretRef:
+                name: kube-app-secret
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "300m"
+              memory: "256Mi"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 5
