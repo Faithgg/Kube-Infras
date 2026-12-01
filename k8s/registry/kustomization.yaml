@@ -1,0 +1,11 @@
+# Registry d'images prive (exigence du sujet) : distribution/registry officiel, en HTTPS via
+# Traefik + cert-manager, authentification htpasswd. Deploye par Argo CD (gitops/apps/registry.yaml).
+# Le Secret registry-auth (htpasswd) n'est PAS dans Git : il est genere par Ansible.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: registry
+resources:
+  - registry.yaml
+labels:
+  - pairs: { app.kubernetes.io/part-of: kubequest }
+    includeSelectors: false

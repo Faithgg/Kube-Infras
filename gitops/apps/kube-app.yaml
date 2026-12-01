@@ -1,0 +1,21 @@
+# Application Kube-App : chart Helm du depot Kube-App (helm/kube-app).
+# Nouvelle version = changer image.tag dans helm/kube-app/values.yaml + git push.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-app
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Faithgg/Kube-App.git
+    targetRevision: main
+    path: helm/kube-app
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-app
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry:
+      limit: 10
+      backoff: { duration: 1m, factor: 2, maxDuration: 10m }

@@ -1,0 +1,26 @@
+# Base MySQL de l'application : chart OFFICIEL d'Oracle (mysql-innodbcluster), valeurs lues
+# dans le depot Kube-App (helm/mysql/values.yaml). L'operateur est installe par Ansible.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-app-db
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://mysql.github.io/mysql-operator/
+      chart: mysql-innodbcluster
+      targetRevision: 2.3.2
+      helm:
+        valueFiles: [$values/helm/mysql/values.yaml]
+    - repoURL: https://github.com/Faithgg/Kube-App.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-app
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry:
+      limit: 10
+      backoff: { duration: 1m, factor: 2, maxDuration: 10m }

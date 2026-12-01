@@ -16,6 +16,7 @@ helm_repos:
   grafana-community: https://grafana-community.github.io/helm-charts   # Loki depuis mars 2026
   headlamp: https://kubernetes-sigs.github.io/headlamp/
   argo: https://argoproj.github.io/argo-helm
+  mysql-operator: https://mysql.github.io/mysql-operator/
 
 releases:
   metrics_server:
@@ -34,6 +35,8 @@ releases:
     { name: headlamp, ns: headlamp, chart: headlamp/headlamp, version: 0.46.0, files: [headlamp.yaml] }
   argocd:
     { name: argocd, ns: argocd, chart: argo/argo-cd, version: 10.20.0, files: [argocd.yaml], timeout: 10m }
+  mysql_operator:
+    { name: mysql-operator, ns: mysql-operator, chart: mysql-operator/mysql-operator, version: 2.3.2, files: [mysql-operator.yaml] }
 
 # URLs a tester en fin d'installation (HTTPS avec certificat valide)
 public_urls:
@@ -43,3 +46,7 @@ public_urls:
 
 # Depots Git lus par Argo CD (Faithgg/Kube-Infras, Faithgg/Kube-App) : publics, donc lus en
 # HTTPS sans identifiant ; aucun secret n'est stocke dans les depots. Voir docs/gitops.md.
+
+# Registry prive (k8s/registry, deploye par Argo CD) et application Kube-App
+registry_host: "registry.{{ public_ip | replace('.', '-') }}.sslip.io"
+app_ns: kube-app

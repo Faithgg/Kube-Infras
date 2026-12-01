@@ -3,7 +3,7 @@
 # Chaque bloc a un tag : ansible-playbook site.yml --tags monitoring (par exemple).
 
 - name: Helm installe en version figee
-  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp, argocd]
+  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp, argocd, kube-app]
   block:
     - name: Version de Helm presente
       ansible.builtin.command: helm version --short
@@ -176,9 +176,73 @@
       register: argo_root
       changed_when: "' created' in argo_root.stdout or ' configured' in argo_root.stdout"
 
+# ------------------------------------------------- registry prive + secrets de l'application
+# Les secrets sont generes dans le cluster (jamais dans Git) et jamais regeneres s'ils existent.
+- name: Registry prive et secrets de Kube-App
+  tags: [kube-app]
+  block:
+    - name: Operateur MySQL (Oracle)
+      ansible.builtin.import_tasks: helm_release.yml
+      vars: { rel: "{{ releases.mysql_operator }}" }
+
+    - name: htpasswd (httpd-tools) pour l'authentification du registry
+      ansible.builtin.dnf:
+        name: httpd-tools
+        state: present
+
+    - name: Namespaces registry et {{ app_ns }}
+      ansible.builtin.shell: >-
+        kubectl --kubeconfig {{ kubeconfig }} create namespace {{ item }} --dry-run=client -o yaml
+        | kubectl --kubeconfig {{ kubeconfig }} apply -f -
+      loop: [registry, "{{ app_ns }}"]
+      register: ns_apply
+      changed_when: "' created' in ns_apply.stdout"
+
+    # Compte "kubequest" du registry : mot de passe aleatoire (Secret registry-admin) et
+    # fichier htpasswd bcrypt (Secret registry-auth, monte par le registry).
+    - name: Identifiants du registry
+      ansible.builtin.shell: |
+        set -euo pipefail
+        K="kubectl --kubeconfig {{ kubeconfig }} -n registry"
+        if $K get secret registry-admin >/dev/null 2>&1; then echo existe; exit 0; fi
+        PW="$(openssl rand -hex 20)"
+        $K create secret generic registry-admin --from-literal=username=kubequest --from-literal=password="$PW"
+        $K create secret generic registry-auth --from-literal=htpasswd="$(htpasswd -nbB kubequest "$PW")"
+      args: { executable: /bin/bash }
+      register: reg_creds
+      changed_when: "'created' in reg_creds.stdout"
+      no_log: true
+
+    - name: Secret de pull/push du registry dans {{ app_ns }} (type dockerconfigjson)
+      ansible.builtin.shell: |
+        set -euo pipefail
+        PW="$(kubectl --kubeconfig {{ kubeconfig }} -n registry get secret registry-admin -o jsonpath='{.data.password}' | base64 -d)"
+        kubectl --kubeconfig {{ kubeconfig }} -n {{ app_ns }} create secret docker-registry registry-cred \
+          --docker-server={{ registry_host }} --docker-username=kubequest --docker-password="$PW" \
+          --dry-run=client -o yaml | kubectl --kubeconfig {{ kubeconfig }} apply -f -
+      args: { executable: /bin/bash }
+      register: reg_pull
+      changed_when: "' created' in reg_pull.stdout or ' configured' in reg_pull.stdout"
+      no_log: true
+
+    # mysql-root : compte root du cluster InnoDB (cles imposees par le chart d'Oracle)
+    # kube-app-env : cle Laravel + mot de passe de l'utilisateur applicatif
+    - name: Secrets de la base et de l'application
+      ansible.builtin.shell: |
+        set -euo pipefail
+        K="kubectl --kubeconfig {{ kubeconfig }} -n {{ app_ns }}"
+        $K get secret mysql-root >/dev/null 2>&1 || $K create secret generic mysql-root \
+          --from-literal=rootUser=root --from-literal=rootHost=% --from-literal=rootPassword="$(openssl rand -hex 20)"
+        $K get secret kube-app-env >/dev/null 2>&1 || $K create secret generic kube-app-env \
+          --from-literal=APP_KEY="base64:$(openssl rand -base64 32)" --from-literal=DB_PASSWORD="$(openssl rand -hex 20)"
+      args: { executable: /bin/bash }
+      register: app_secrets
+      changed_when: "'created' in app_secrets.stdout"
+      no_log: true
+
 # ---------------------------------------------------------------- verifications
 - name: Verifications finales
-  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp, argocd]
+  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp, argocd, kube-app]
   block:
     - name: Tous les Deployments disponibles
       ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} wait --for=condition=Available deployment --all -A --timeout=600s

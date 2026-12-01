@@ -1,0 +1,3 @@
+# Operateur MySQL officiel d'Oracle (chart mysql-operator 2.3.2) : il gere les InnoDBCluster.
+# La base de l'application (chart mysql-innodbcluster) est declaree dans le depot Kube-App.
+replicas: 1
