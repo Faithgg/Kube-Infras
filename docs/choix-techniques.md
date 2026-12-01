@@ -13,6 +13,8 @@
 | 5 | GitOps | Argo CD + kustomize (+ Helm) | ✅ |
 | 6 | Secrets | Sealed Secrets | ⏳ |
 | 7 | Authentification | Keycloak fédéré par dex (OIDC) | ⏳ |
+| 8 | Application | Chart Helm maison + MySQL officiel Oracle (InnoDB Cluster) | ✅ |
+| 9 | Registry d'images | `registry:3` dans le cluster, HTTPS + mot de passe | ✅ |
 
 ## 1. Architecture et provisionnement (Ansible + kubeadm)
 
@@ -90,3 +92,28 @@
 - **Pourquoi :** le sujet impose dex, sans annuaire d'entreprise externe. Keycloak est
   hébergé dans le cluster pour gérer utilisateurs et groupes ; dex sert de point d'entrée
   OIDC unique pour l'API Kubernetes (`kubectl`), Argo CD, Grafana et Headlamp.
+
+## 8. Application et base de données (Helm + MySQL Oracle)
+
+- **Choix :** chart Helm maison pour l'application (dépôt `Kube-App`, `helm/kube-app`) et chart
+  **officiel d'Oracle** `mysql-innodbcluster` pour la base, piloté par l'opérateur MySQL.
+- **Pourquoi Oracle plutôt que Bitnami :** le chart Bitnami est figé depuis août 2025 et ses
+  images ne reçoivent plus de correctifs de sécurité ; celui d'Oracle est maintenu
+  (2.3.2, MySQL 26.10, novembre 2026). Réglé à 1 serveur + 1 routeur pour tenir en mémoire.
+- **ARM64 :** Oracle publie les images ARM sous des tags séparés (`-aarch64`) que l'opérateur
+  ne sait pas choisir. Ansible les recopie dans notre registry sous les tags standards
+  (Job `crane`, `k8s/mysql-mirror`) et l'InnoDBCluster tire ses images de ce registry.
+- **Déploiement :** 2 réplicas, obligatoirement sur 2 nœuds différents (anti-affinité),
+  remplacés un par un ; migrations Laravel dans un Job `PreSync` d'Argo CD, avec la nouvelle
+  image, avant que les pods ne changent. Secrets (`APP_KEY`, mots de passe) générés dans le
+  cluster par Ansible.
+
+## 9. Registry privé (distribution `registry:3`)
+
+- **Choix :** le registry officiel de la CNCF (`registry:3.1.2`) dans le cluster, exposé en
+  HTTPS (`registry.51-24-207-119.sslip.io`, certificat Let's Encrypt), authentification
+  htpasswd (bcrypt), stockage sur EFS.
+- **Pourquoi :** imposé par le sujet (registry privé authentifié) ; tout reste dans notre
+  cluster et est recréé par Ansible + Argo CD, sans dépendre d'un compte personnel.
+- **Construction des images :** BuildKit *rootless* lancé en Job dans le cluster, donc
+  directement en ARM64 sur nos nœuds (`Kube-App/build/build.sh <version>`, ~1 min).

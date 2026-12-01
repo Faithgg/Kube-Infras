@@ -8,6 +8,19 @@ Ansible) ; elle déploie tout le dossier `gitops/apps/`.
 - Mot de passe initial :
   `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo`
 
+## Applications
+
+| Application | Source | Contenu |
+|---|---|---|
+| `root` | `Kube-Infras/gitops/apps` | déclare toutes les autres |
+| `whoami` | `Kube-Infras/k8s/whoami` | démo GitOps |
+| `registry` | `Kube-Infras/k8s/registry` | registry d'images privé |
+| `kube-app-db` | chart Oracle `mysql-innodbcluster` + valeurs de `Kube-App/helm/mysql` | base MySQL |
+| `kube-app` | `Kube-App/helm/kube-app` | application (https://app.51-24-207-119.sslip.io) |
+
+Livrer une version de l'application : `bash build.sh 1.0.2` sur kube-1, puis `image.tag`
+dans `Kube-App/helm/kube-app/values.yaml` + `git push`.
+
 ## Validation (2026-12-01)
 
 | Vérification | Résultat |
@@ -16,6 +29,9 @@ Ansible) ; elle déploie tout le dossier `gitops/apps/`.
 | Applications `root` et `whoami` | `Synced` / `Healthy` |
 | https://argocd.51-24-207-119.sslip.io | 200, certificat Let's Encrypt valide |
 | Boucle GitOps : `replicas: 2 → 3` poussé dans Git (commit `34748d0`) | appliqué par Argo CD sans commande manuelle : `whoami 3/3` |
+
+| Application `kube-app` 1.0.1 | `Synced` / `Healthy`, 2 pods sur kube-2 et kube-3, compteur 0 → 3 par l'API, HTTPS valide |
+| Registry sans identifiant | refusé (`401`) |
 
 Piège rencontré : ne pas mettre de label global `app.kubernetes.io/part-of` dans les valeurs
 du chart. Argo CD retrouve ses ConfigMaps par `part-of=argocd` ; le remplacer fait planter
@@ -44,3 +60,7 @@ cd ~/kq/ansible && ansible-playbook site.yml --tags argocd
 ```bash
 bash ~/kq/scripts/sync-repo.sh
 ```
+
+Autres pièges (application) : les Jobs de hook doivent avoir un nom unique (`generateName`) ;
+l'anti-affinité des pods web doit cibler `component: web`, sinon elle bloque aussi le Job de
+migration (interblocage lors d'une mise à jour).
