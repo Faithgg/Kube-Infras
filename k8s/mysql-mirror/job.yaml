@@ -1,0 +1,46 @@
+# Oracle publie les images MySQL ARM64 sous des tags separes (-aarch64), que l'operateur ne
+# sait pas choisir. On les recopie dans NOTRE registry prive sous les tags standards ;
+# l'InnoDBCluster utilise ensuite ce registry (imageRepository). Lance par Ansible (tag kube-app).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mysql-image-mirror
+  namespace: kube-app
+  labels:
+    app.kubernetes.io/name: mysql-image-mirror
+    app.kubernetes.io/part-of: kubequest
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: mysql-image-mirror }
+    spec:
+      restartPolicy: Never
+      initContainers:
+        - name: server
+          image: gcr.io/go-containerregistry/crane:v0.22.1
+          args: [copy, container-registry.oracle.com/mysql/community-server:26.10.0-aarch64, registry.51-24-207-119.sslip.io/mysql/community-server:26.10.0]
+          env: [{ name: DOCKER_CONFIG, value: /docker }]
+          volumeMounts: [{ name: registry-cred, mountPath: /docker, readOnly: true }]
+        - name: router
+          image: gcr.io/go-containerregistry/crane:v0.22.1
+          args: [copy, container-registry.oracle.com/mysql/community-router:26.10.0-aarch64, registry.51-24-207-119.sslip.io/mysql/community-router:26.10.0]
+          env: [{ name: DOCKER_CONFIG, value: /docker }]
+          volumeMounts: [{ name: registry-cred, mountPath: /docker, readOnly: true }]
+        - name: sidecar
+          image: gcr.io/go-containerregistry/crane:v0.22.1
+          args: [copy, container-registry.oracle.com/mysql/community-operator:26.10.0-2.3.2-aarch64, registry.51-24-207-119.sslip.io/mysql/community-operator:26.10.0-2.3.2]
+          env: [{ name: DOCKER_CONFIG, value: /docker }]
+          volumeMounts: [{ name: registry-cred, mountPath: /docker, readOnly: true }]
+      containers:
+        - name: done
+          image: gcr.io/go-containerregistry/crane:v0.22.1
+          args: [ls, registry.51-24-207-119.sslip.io/mysql/community-server]
+          env: [{ name: DOCKER_CONFIG, value: /docker }]
+          volumeMounts: [{ name: registry-cred, mountPath: /docker, readOnly: true }]
+      volumes:
+        - name: registry-cred
+          secret:
+            secretName: registry-cred
+            items: [{ key: .dockerconfigjson, path: config.json }]

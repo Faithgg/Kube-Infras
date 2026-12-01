@@ -240,6 +240,39 @@
       changed_when: "'created' in app_secrets.stdout"
       no_log: true
 
+    - name: Registry pret (deploye par Argo CD)
+      ansible.builtin.command: >-
+        kubectl --kubeconfig {{ kubeconfig }} -n registry rollout status deployment/registry --timeout=60s
+      register: reg_ready
+      retries: 10
+      delay: 30
+      until: reg_ready.rc == 0
+      changed_when: false
+
+    - name: Images MySQL ARM64 deja dans le registry ?
+      ansible.builtin.shell: |
+        set -euo pipefail
+        PW="$(kubectl --kubeconfig {{ kubeconfig }} -n registry get secret registry-admin -o jsonpath='{.data.password}' | base64 -d)"
+        for r in community-server:26.10.0 community-router:26.10.0 community-operator:26.10.0-2.3.2; do
+          curl -fsS -o /dev/null -u "kubequest:$PW" -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+            "https://{{ registry_host }}/v2/mysql/${r%%:*}/manifests/${r##*:}"
+        done
+      args: { executable: /bin/bash }
+      register: mysql_mirror_check
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Recopier les images MySQL ARM64 dans le registry (Job crane)
+      when: mysql_mirror_check.rc != 0
+      ansible.builtin.shell: |
+        set -euo pipefail
+        K="kubectl --kubeconfig {{ kubeconfig }}"
+        $K -n {{ app_ns }} delete job mysql-image-mirror --ignore-not-found
+        $K apply -f {{ kq_dir }}/k8s/mysql-mirror/job.yaml
+        $K -n {{ app_ns }} wait --for=condition=complete job/mysql-image-mirror --timeout=15m
+      args: { executable: /bin/bash }
+
 # ---------------------------------------------------------------- verifications
 - name: Verifications finales
   tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp, argocd, kube-app]
