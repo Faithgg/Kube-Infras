@@ -8,6 +8,19 @@ Ansible) ; elle déploie tout le dossier `gitops/apps/`.
 - Mot de passe initial :
   `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo`
 
+## Validation (2026-12-01)
+
+| Vérification | Résultat |
+|---|---|
+| `ansible-playbook site.yml --tags argocd` | `failed=0`, 5 pods Argo CD `Running` |
+| Applications `root` et `whoami` | `Synced` / `Healthy` |
+| https://argocd.51-24-207-119.sslip.io | 200, certificat Let's Encrypt valide |
+| Boucle GitOps : `replicas: 2 → 3` poussé dans Git (commit `34748d0`) | appliqué par Argo CD sans commande manuelle : `whoami 3/3` |
+
+Piège rencontré : ne pas mettre de label global `app.kubernetes.io/part-of` dans les valeurs
+du chart. Argo CD retrouve ses ConfigMaps par `part-of=argocd` ; le remplacer fait planter
+`argocd-server` et `argocd-application-controller` (`configmap "argocd-cm" not found`).
+
 ## Accès aux dépôts
 
 Les dépôts `Faithgg/Kube-Infras` et `Faithgg/Kube-App` sont **publics** : Argo CD les lit

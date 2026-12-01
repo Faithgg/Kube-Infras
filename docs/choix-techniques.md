@@ -10,7 +10,7 @@
 | 2 | Exposition HTTPS | **Traefik** (hostPort 80/443) + cert-manager + sslip.io | ✅ |
 | 3 | Tableau de bord | Headlamp | ✅ |
 | 4 | Supervision, logs | kube-prometheus-stack + Loki + Alloy | ✅ (notifications Discord 🟡) |
-| 5 | GitOps | Argo CD + kustomize (+ Helm) | 🟡 |
+| 5 | GitOps | Argo CD + kustomize (+ Helm) | ✅ |
 | 6 | Secrets | Sealed Secrets | ⏳ |
 | 7 | Authentification | Keycloak fédéré par dex (OIDC) | ⏳ |
 
