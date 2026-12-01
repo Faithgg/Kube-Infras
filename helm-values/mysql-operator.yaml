@@ -1,3 +1,7 @@
 # Operateur MySQL officiel d'Oracle (chart mysql-operator 2.3.2) : il gere les InnoDBCluster.
 # La base de l'application (chart mysql-innodbcluster) est declaree dans le depot Kube-App.
 replicas: 1
+image:
+  # Oracle ne publie pas d'image multi-architecture : tag ARM64 explicite (noeuds t4g).
+  # L'operateur choisit ensuite lui-meme les images serveur/routeur -aarch64.
+  tag: 26.10.0-2.3.2-aarch64
