@@ -4,8 +4,8 @@
 
 global:
   domain: argocd.51-24-207-119.sslip.io
-  additionalLabels:
-    app.kubernetes.io/part-of: kubequest
+  # Pas de label app.kubernetes.io/part-of ici : Argo CD retrouve ses ConfigMaps et Secrets
+  # grace a part-of=argocd ; le remplacer fait planter le serveur ("argocd-cm not found").
 
 configs:
   params:
