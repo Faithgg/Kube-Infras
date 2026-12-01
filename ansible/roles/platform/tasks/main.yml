@@ -170,48 +170,6 @@
       ansible.builtin.import_tasks: helm_release.yml
       vars: { rel: "{{ releases.argocd }}" }
 
-    - name: Dossier des cles de deploiement (root uniquement)
-      ansible.builtin.file:
-        path: "{{ deploy_key_dir }}"
-        state: directory
-        owner: root
-        mode: "0700"
-
-    # Une cle par depot (GitHub refuse la meme cle sur deux depots). Jamais regeneree :
-    # la cle publique est deja enregistree dans GitHub.
-    - name: Cle de deploiement {{ item.name }} (ed25519, sans phrase de passe)
-      ansible.builtin.command: >-
-        ssh-keygen -q -t ed25519 -N '' -C argocd-{{ item.name }}
-        -f {{ deploy_key_dir }}/{{ item.name }}
-      args:
-        creates: "{{ deploy_key_dir }}/{{ item.name }}"
-      loop: "{{ gitops_repos }}"
-
-    # Secret "repository" : Argo CD l'utilise pour toute URL qui commence par item.url
-    - name: Identifiants du depot {{ item.name }} pour Argo CD
-      ansible.builtin.shell: >-
-        kubectl --kubeconfig {{ kubeconfig }} -n argocd create secret generic repo-{{ item.name }}
-        --from-literal=type=git --from-literal=url={{ item.url }}
-        --from-file=sshPrivateKey={{ deploy_key_dir }}/{{ item.name }}
-        --dry-run=client -o yaml
-        | kubectl --kubeconfig {{ kubeconfig }} label --local -f - -o yaml
-        argocd.argoproj.io/secret-type=repository app.kubernetes.io/part-of=kubequest
-        | kubectl --kubeconfig {{ kubeconfig }} apply -f -
-      loop: "{{ gitops_repos }}"
-      register: repo_secret
-      changed_when: "' created' in repo_secret.stdout or ' configured' in repo_secret.stdout"
-      no_log: true
-
-    - name: Cles publiques a ajouter dans GitHub (Settings > Deploy keys, SANS acces en ecriture)
-      ansible.builtin.command: cat {{ deploy_key_dir }}/{{ item.name }}.pub
-      loop: "{{ gitops_repos }}"
-      register: pubkeys
-      changed_when: false
-
-    - name: Afficher les cles publiques
-      ansible.builtin.debug:
-        msg: "{{ pubkeys.results | map(attribute='stdout') | list }}"
-
     # Seule Application declaree a la main : elle deploie tout gitops/apps/ depuis Git
     - name: Application racine (app of apps)
       ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} apply -f {{ kq_dir }}/gitops/root.yaml

@@ -41,10 +41,5 @@ public_urls:
   - https://headlamp.{{ public_ip | replace('.', '-') }}.sslip.io/
   - https://argocd.{{ public_ip | replace('.', '-') }}.sslip.io/
 
-# Depots Git lus par Argo CD (prives) : une cle de deploiement SSH en LECTURE SEULE par depot.
-# La cle privee reste sur kube-1 (deploy_key_dir, root, 0600) et dans un Secret du namespace
-# argocd ; seule la cle publique est ajoutee dans GitHub (Settings > Deploy keys).
-deploy_key_dir: /etc/kubequest/deploy-keys
-gitops_repos:
-  - { name: kube-infras, url: "git@github.com:Faithgg/Kube-Infras.git" }
-  - { name: kube-app, url: "git@github.com:Faithgg/Kube-App.git" }
+# Depots Git lus par Argo CD (Faithgg/Kube-Infras, Faithgg/Kube-App) : publics, donc lus en
+# HTTPS sans identifiant ; aucun secret n'est stocke dans les depots. Voir docs/gitops.md.

@@ -8,35 +8,23 @@ Ansible) ; elle déploie tout le dossier `gitops/apps/`.
 - Mot de passe initial :
   `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo`
 
-## Dépôts privés : clés de déploiement
+## Accès aux dépôts
 
-Les dépôts `Faithgg/Kube-Infras` et `Faithgg/Kube-App` sont **privés**. Argo CD les lit en
-SSH avec une **clé de déploiement par dépôt, en lecture seule** (GitHub refuse la même clé
-sur deux dépôts) :
+Les dépôts `Faithgg/Kube-Infras` et `Faithgg/Kube-App` sont **publics** : Argo CD les lit
+en HTTPS sans identifiant, il n'y a donc aucune clé à gérer. C'est sans risque car aucun
+secret n'est stocké dans Git (mots de passe générés dans le cluster, puis Sealed Secrets).
+Seuls les membres du groupe peuvent écrire dans les dépôts.
 
-| Élément | Où |
-|---|---|
-| Clé privée | kube-1, `/etc/kubequest/deploy-keys/<dépôt>` (root, 0600) + Secret `argocd/repo-<dépôt>` |
-| Clé publique | GitHub → dépôt → *Settings → Deploy keys*, **sans** « Allow write access » |
+Pour repasser un dépôt en privé, il faudrait une **clé de déploiement en lecture seule**
+par dépôt (GitHub → dépôt → *Settings → Deploy keys*, sans « Allow write access ») et un
+Secret Argo CD de type `repository` contenant la clé privée.
 
-Les clés privées ne vont jamais dans Git. Si une clé fuit : la supprimer dans GitHub,
-effacer le fichier sur kube-1 et relancer `ansible-playbook site.yml --tags argocd`
-(une nouvelle clé est générée et affichée à la fin).
+### Première mise en place
 
-### Première mise en place (une seule fois)
-
-1. Sur kube-1, générer la clé du dépôt infra et l'afficher :
-   ```bash
-   sudo install -d -m 700 /etc/kubequest/deploy-keys
-   sudo ssh-keygen -q -t ed25519 -N '' -C argocd-kube-infras -f /etc/kubequest/deploy-keys/kube-infras
-   sudo cat /etc/kubequest/deploy-keys/kube-infras.pub
-   ```
-2. L'ajouter dans GitHub (`Kube-Infras` → *Settings → Deploy keys*, lecture seule).
-3. Récupérer le dépôt sur kube-1 : `bash ~/kq/scripts/sync-repo.sh` (ou, la première
-   fois, copier le script à la main).
-4. `cd ~/kq/ansible && ansible-playbook site.yml --tags argocd` : crée la clé de
-   `Kube-App`, installe Argo CD et les Secrets, puis affiche les clés publiques.
-5. Ajouter la clé `argocd-kube-app` dans `Kube-App` → *Deploy keys*.
+```bash
+git clone https://github.com/Faithgg/Kube-Infras.git ~/kq
+cd ~/kq/ansible && ansible-playbook site.yml --tags argocd
+```
 
 ### Mettre à jour kube-1 depuis GitHub
 
