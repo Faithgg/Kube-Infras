@@ -16,8 +16,8 @@ spec:
         app: Kube-app
     spec:
       containers:
-      - name: #Keep
-        image: #Keep
+      - name: kube-app
+        image: faithgot/kube-app:latest
         ports:
         - containerPort: 80
         resources:
