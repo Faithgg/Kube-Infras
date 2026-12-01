@@ -15,11 +15,15 @@ Ansible) ; elle déploie tout le dossier `gitops/apps/`.
 | `root` | `Kube-Infras/gitops/apps` | déclare toutes les autres |
 | `whoami` | `Kube-Infras/k8s/whoami` | démo GitOps |
 | `registry` | `Kube-Infras/k8s/registry` | registry d'images privé |
-| `kube-app-db` | chart Oracle `mysql-innodbcluster` + valeurs de `Kube-App/helm/mysql` | base MySQL |
-| `kube-app` | `Kube-App/helm/kube-app` | application (https://app.51-24-207-119.sslip.io) |
+| `kube-app-db` | chart Oracle `mysql-innodbcluster` + `Kube-Infras/helm-values/kube-app-db.yaml` | base MySQL |
+| `kube-app` | `Kube-Infras/charts/kube-app` | application (https://app.51-24-207-119.sslip.io) |
 
-Livrer une version de l'application : `bash build.sh 1.0.2` sur kube-1, puis `image.tag`
-dans `Kube-App/helm/kube-app/values.yaml` + `git push`.
+Repartition : **Kube-App** = code + Dockerfile + build GitHub Actions (Docker Hub) ;
+**Kube-Infras** = tout ce qui est Kubernetes (chart, valeurs MySQL, secrets via Ansible).
+
+Livrer une version de l'application : construire l'image ARM64 dans le cluster
+(`bash ~/kq/scripts/build-app.sh 1.0.2`, depuis le code de Kube-App), puis changer `image.tag`
+dans `charts/kube-app/values.yaml` + `git push`.
 
 ## Validation (2026-12-01)
 

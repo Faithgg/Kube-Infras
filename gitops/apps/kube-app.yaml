@@ -1,5 +1,5 @@
-# Application Kube-App : chart Helm du depot Kube-App (helm/kube-app).
-# Nouvelle version = changer image.tag dans helm/kube-app/values.yaml + git push.
+# Application Kube-App : chart Helm charts/kube-app de CE depot (le code est dans Kube-App).
+# Nouvelle version = changer image.tag dans charts/kube-app/values.yaml + git push.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -8,9 +8,9 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/Faithgg/Kube-App.git
+    repoURL: https://github.com/Faithgg/Kube-Infras.git
     targetRevision: main
-    path: helm/kube-app
+    path: charts/kube-app
   destination:
     server: https://kubernetes.default.svc
     namespace: kube-app

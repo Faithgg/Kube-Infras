@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "kube-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  replicas: {{ .Values.replicaCount }}
+  # 2 workers et 2 replicas sur des noeuds differents : on remplace un pod a la fois
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+  selector:
+    matchLabels: {{- include "kube-app.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "kube-app.labels" . | nindent 8 }}
+        app.kubernetes.io/component: web
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:        # seulement les pods web (pas le Job de migration)
+                matchLabels: {{- include "kube-app.selector" . | nindent 18 }}
+                  app.kubernetes.io/component: web
+      containers:
+        - name: app
+          image: {{ include "kube-app.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: 80 }
+          env: {{- include "kube-app.dbEnv" . | nindent 12 }}
+          envFrom:
+            - secretRef: { name: {{ .Values.envSecret }} }
+          readinessProbe:          # la page lit la base : pas de trafic si MySQL est injoignable
+            httpGet: { path: /api/counter/count, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /robots.txt, port: http }
+            initialDelaySeconds: 10
+          resources: {{- toYaml .Values.resources | nindent 12 }}

@@ -1,0 +1,33 @@
+# Base de l'application : chart OFFICIEL d'Oracle mysql-innodbcluster 2.3.2, deploye par
+# Argo CD (gitops/apps/kube-app-db.yaml). L'operateur est installe par Ansible.
+# 1 serveur MySQL + 1 routeur : suffisant pour 3 noeuds de 4 Go.
+# Images : Oracle ne publie l'ARM64 que sous des tags -aarch64, que l'operateur ne sait pas
+# choisir ; Ansible les recopie dans notre registry prive sous les tags standards.
+image:
+  registry: registry.51-24-207-119.sslip.io
+  repository: mysql
+  pullSecrets:
+    enabled: true
+    secretName: registry-cred
+serverInstances: 1
+routerInstances: 1
+credentials:
+  root:
+    secretName: mysql-root          # cree par Ansible, jamais dans Git
+disableLookups: true                # Argo CD rend le chart sans acces au cluster
+tls:
+  useSelfSigned: true
+datadirVolumeClaimTemplate:
+  accessModes: ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi                  # StorageClass par defaut : dossier sur EFS
+serverConfig:
+  mycnf: |
+    [mysqld]
+    innodb_buffer_pool_size=256M
+podLabels:
+  app.kubernetes.io/part-of: kubequest
+router:
+  podLabels:
+    app.kubernetes.io/part-of: kubequest

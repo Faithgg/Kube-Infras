@@ -95,7 +95,8 @@
 
 ## 8. Application et base de données (Helm + MySQL Oracle)
 
-- **Choix :** chart Helm maison pour l'application (dépôt `Kube-App`, `helm/kube-app`) et chart
+- **Choix :** chart Helm maison pour l'application (`charts/kube-app` dans ce dépôt ; le code est
+  dans `Kube-App`) et chart
   **officiel d'Oracle** `mysql-innodbcluster` pour la base, piloté par l'opérateur MySQL.
 - **Pourquoi Oracle plutôt que Bitnami :** le chart Bitnami est figé depuis août 2025 et ses
   images ne reçoivent plus de correctifs de sécurité ; celui d'Oracle est maintenu
@@ -116,4 +117,4 @@
 - **Pourquoi :** imposé par le sujet (registry privé authentifié) ; tout reste dans notre
   cluster et est recréé par Ansible + Argo CD, sans dépendre d'un compte personnel.
 - **Construction des images :** BuildKit *rootless* lancé en Job dans le cluster, donc
-  directement en ARM64 sur nos nœuds (`Kube-App/build/build.sh <version>`, ~1 min).
+  directement en ARM64 sur nos nœuds (`scripts/build-app.sh <version>`, ~1 min).

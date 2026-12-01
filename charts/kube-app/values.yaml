@@ -1,0 +1,28 @@
+# Application Kube-App (code : depot Faithgg/Kube-App). Deployee par Argo CD (gitops/apps/kube-app.yaml).
+# Version de l'application deployee : changer image.tag + git push => Argo CD deploie.
+image:
+  repository: registry.51-24-207-119.sslip.io/kube-app
+  tag: "1.0.1"
+  pullPolicy: IfNotPresent
+imagePullSecrets: [registry-cred]   # cree par Ansible (registry prive authentifie)
+
+replicaCount: 2                      # un replica par worker (anti-affinite obligatoire)
+
+host: app.51-24-207-119.sslip.io
+clusterIssuer: letsencrypt-prod
+
+# Base : cluster InnoDB "kube-app-db" (chart officiel Oracle, helm-values/kube-app-db.yaml)
+database:
+  host: kube-app-db
+  port: 3306
+  name: app
+  user: app
+  rootSecret: mysql-root             # cree par Ansible (rootUser, rootHost, rootPassword)
+  clientImage: registry.51-24-207-119.sslip.io/mysql/community-server:26.10.0   # copie ARM64 (registry prive)
+
+# APP_KEY et DB_PASSWORD : Secret genere par Ansible, jamais dans Git
+envSecret: kube-app-env
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 256Mi }

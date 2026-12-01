@@ -1,0 +1,54 @@
+# Construction de l'image DANS le cluster (noeuds ARM64) avec BuildKit rootless, puis push
+# dans le registry prive. Code source : depot Kube-App. Lance par scripts/build-app.sh <version> depuis kube-1.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: kube-app-build-
+  namespace: kube-app
+  labels:
+    app.kubernetes.io/name: kube-app
+    app.kubernetes.io/component: build
+    app.kubernetes.io/part-of: kubequest
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kube-app
+        app.kubernetes.io/component: build
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: buildkit
+          image: moby/buildkit:v0.35.1-rootless
+          command: [buildctl-daemonless.sh]
+          args:
+            - build
+            - --frontend=dockerfile.v0
+            - --opt=context=https://github.com/Faithgg/Kube-App.git#$(GIT_REF)
+            - --opt=platform=linux/arm64
+            - --output=type=image,name=registry.51-24-207-119.sslip.io/kube-app:$(TAG),push=true
+          env:
+            - { name: TAG, value: "__TAG__" }
+            - { name: GIT_REF, value: "__REF__" }
+            - { name: BUILDKITD_FLAGS, value: --oci-worker-no-process-sandbox }
+            - { name: DOCKER_CONFIG, value: /home/user/.docker }
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile: { type: Unconfined }
+            appArmorProfile: { type: Unconfined }
+          resources:
+            requests: { cpu: 200m, memory: 512Mi }
+            limits: { memory: 2Gi }
+          volumeMounts:
+            - { name: registry-cred, mountPath: /home/user/.docker, readOnly: true }
+            - { name: buildkitd, mountPath: /home/user/.local/share/buildkit }
+      volumes:
+        - name: registry-cred
+          secret:
+            secretName: registry-cred
+            items: [{ key: .dockerconfigjson, path: config.json }]
+        - name: buildkitd
+          emptyDir: {}

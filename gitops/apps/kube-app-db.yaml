@@ -1,5 +1,5 @@
-# Base MySQL de l'application : chart OFFICIEL d'Oracle (mysql-innodbcluster), valeurs lues
-# dans le depot Kube-App (helm/mysql/values.yaml). L'operateur est installe par Ansible.
+# Base MySQL de l'application : chart OFFICIEL d'Oracle (mysql-innodbcluster), valeurs dans
+# helm-values/kube-app-db.yaml de CE depot. L'operateur est installe par Ansible.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -12,8 +12,8 @@ spec:
       chart: mysql-innodbcluster
       targetRevision: 2.3.2
       helm:
-        valueFiles: [$values/helm/mysql/values.yaml]
-    - repoURL: https://github.com/Faithgg/Kube-App.git
+        valueFiles: [$values/helm-values/kube-app-db.yaml]
+    - repoURL: https://github.com/Faithgg/Kube-Infras.git
       targetRevision: main
       ref: values
   destination:

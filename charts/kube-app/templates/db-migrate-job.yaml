@@ -1,0 +1,65 @@
+# Avant chaque synchronisation Argo CD (hook PreSync) :
+#  1. db-init : cree la base et l'utilisateur applicatif avec le compte root (idempotent) ;
+#  2. migrate : php artisan migrate avec la NOUVELLE image, avant que les pods ne changent.
+# Nom unique a chaque synchro (generateName) : supprimer puis recreer un Job du meme nom en
+# quelques secondes perturbe le controleur de Jobs. Supprime apres succes ; un echec reste
+# visible 24 h pour le diagnostic.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: {{ .Release.Name }}-db-migrate-
+  labels: {{- include "kube-app.labels" . | nindent 4 }}
+    app.kubernetes.io/component: db-migrate
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: HookSucceeded
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 86400
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {{- include "kube-app.labels" . | nindent 8 }}
+        app.kubernetes.io/component: db-migrate
+    spec:
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      initContainers:
+        - name: db-init
+          image: {{ .Values.database.clientImage }}
+          command: [bash, -ec]
+          args:
+            - |
+              export MYSQL_PWD="$ROOT_PASSWORD"
+              M="mysql -h {{ .Values.database.host }} -P {{ .Values.database.port }} -u $ROOT_USER"
+              until $M -e 'SELECT 1' >/dev/null 2>&1; do echo "MySQL pas encore pret..."; sleep 10; done
+              $M <<SQL
+              CREATE DATABASE IF NOT EXISTS \`{{ .Values.database.name }}\`;
+              CREATE USER IF NOT EXISTS '{{ .Values.database.user }}'@'%' IDENTIFIED BY '$DB_PASSWORD';
+              ALTER USER '{{ .Values.database.user }}'@'%' IDENTIFIED BY '$DB_PASSWORD';
+              GRANT ALL PRIVILEGES ON \`{{ .Values.database.name }}\`.* TO '{{ .Values.database.user }}'@'%';
+              SQL
+              echo "Base et utilisateur prets"
+          env:
+            - name: ROOT_USER
+              valueFrom: { secretKeyRef: { name: {{ .Values.database.rootSecret }}, key: rootUser } }
+            - name: ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.database.rootSecret }}, key: rootPassword } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.envSecret }}, key: DB_PASSWORD } }
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 256Mi }
+      containers:
+        - name: migrate
+          image: {{ include "kube-app.image" . }}
+          command: [php, artisan, migrate, --force]
+          env: {{- include "kube-app.dbEnv" . | nindent 12 }}
+          envFrom:
+            - secretRef: { name: {{ .Values.envSecret }} }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
