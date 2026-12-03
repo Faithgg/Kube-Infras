@@ -1,0 +1,71 @@
+# Relance automatique de la base MySQL (InnoDB Cluster) apres un arret complet.
+#
+# Pourquoi : les 3 noeuds s'eteignent chaque soir a 21h. Au redemarrage, le serveur MySQL
+# reste OFFLINE par securite (il ne sait pas si un autre membre a des donnees plus recentes)
+# et l'operateur Oracle ne le relance pas seul. Avec un seul serveur, aucun risque : ses
+# donnees sont forcement les plus recentes.
+#
+# Toutes les 5 min : si le membre n'est pas ONLINE (OFFLINE ou groupe arrete),
+# on lance dba.rebootClusterFromCompleteOutage(). Sinon on ne fait rien.
+# Le router MySQL se reconnecte tout seul ensuite.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kube-app-db-guard
+  labels:
+    app.kubernetes.io/name: kube-app-db-guard
+    app.kubernetes.io/component: database-guard
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 240
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: kube-app-db-guard
+            app.kubernetes.io/component: database-guard
+        spec:
+          restartPolicy: Never
+          imagePullSecrets: [{ name: registry-cred }]
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: guard
+              # image de l'operateur Oracle (contient mysqlsh), copie ARM64 dans notre registry
+              image: registry.51-24-207-119.sslip.io/mysql/community-operator:26.10.0-2.3.2
+              env:
+                - name: DB_USER
+                  valueFrom: { secretKeyRef: { name: mysql-root, key: rootUser } }
+                - name: DB_PASSWORD
+                  valueFrom: { secretKeyRef: { name: mysql-root, key: rootPassword } }
+              command: [mysqlsh]
+              args:
+                - --js
+                - --uri
+                - $(DB_USER)@kube-app-db-0.kube-app-db-instances.kube-app.svc.cluster.local:3306
+                - --password=$(DB_PASSWORD)
+                - -e
+                - |
+                  var r = session.runSql("SELECT MEMBER_STATE FROM performance_schema.replication_group_members WHERE MEMBER_ID = @@server_uuid").fetchOne();
+                  var state = r ? r[0] : "ABSENT";
+                  print("Etat du membre MySQL : " + state + "\n");
+                  if (state === "OFFLINE" || state === "ABSENT") {
+                    print("Arret complet detecte : relance du cluster\n");
+                    dba.rebootClusterFromCompleteOutage();
+                  } else {
+                    print("Rien a faire\n");
+                  }
+              resources:
+                requests: { cpu: 10m, memory: 64Mi }
+                limits: { memory: 256Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: { drop: [ALL] }

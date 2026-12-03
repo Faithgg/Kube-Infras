@@ -1,0 +1,20 @@
+# Relance automatique de MySQL apres un arret complet, deploye depuis k8s/kube-app-db-guard/
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-app-db-guard
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Faithgg/Kube-Infras.git
+    targetRevision: main
+    path: k8s/kube-app-db-guard
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-app
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    retry:
+      limit: 10
+      backoff: { duration: 1m, factor: 2, maxDuration: 10m }

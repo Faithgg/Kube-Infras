@@ -1,0 +1,11 @@
+# CronJob qui relance la base MySQL apres un arret complet du cluster (arret de 21h).
+# Deploye par Argo CD (gitops/apps/kube-app-db-guard.yaml). Utilise le Secret mysql-root
+# et le Secret registry-cred, crees par Ansible (jamais dans Git).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kube-app
+resources:
+  - cronjob.yaml
+labels:
+  - pairs: { app.kubernetes.io/part-of: kubequest }
+    includeSelectors: false
