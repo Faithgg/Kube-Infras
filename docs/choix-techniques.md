@@ -89,9 +89,16 @@
 ## 7. Authentification unifiée OIDC (Keycloak + dex)
 
 - **Choix :** **Keycloak** comme fournisseur d'identité, fédéré par **dex**.
-- **Pourquoi :** le sujet impose dex, sans annuaire d'entreprise externe. Keycloak est
-  hébergé dans le cluster pour gérer utilisateurs et groupes ; dex sert de point d'entrée
-  OIDC unique pour l'API Kubernetes (`kubectl`), Argo CD, Grafana et Headlamp.
+- **Pourquoi Keycloak :** c'est l'IdP open source le plus répandu en entreprise (projet CNCF,
+  version supportée chez Red Hat), avec groupes, fédération LDAP/AD et SAML. Zitadel était
+  plus léger (Go, ~0,4 Go) mais bien moins connu ; la RAM disponible (~1 Go par nœud) suffit
+  pour un Keycloak à 1 réplica (~540 Mo mesurés).
+- **Pourquoi dex devant :** imposé par le sujet ; c'est le point d'entrée OIDC unique pour
+  l'API Kubernetes (`kubectl`), Argo CD, Grafana et Headlamp. Changer d'IdP plus tard ne
+  toucherait que dex.
+- **Base de Keycloak :** PostgreSQL dédié (sa base de référence), pas le cluster MySQL de
+  l'application : la Group Replication refuse les écritures dans des tables sans clé primaire,
+  ce que font les anciennes migrations de Keycloak (essai du 2026-12-11, voir `docs/auth.md`).
 
 ## 8. Application et base de données (Helm + MySQL Oracle)
 
