@@ -65,9 +65,9 @@ spec:
                   msh() { printf '%s\n' "$DB_PASSWORD" | mysqlsh --js --passwords-from-stdin --uri "$DB_USER@$DB_HOST:3306" -e "$1"; }
 
                   for i in $(seq 1 20); do
-                    state=$(msh 'var r = session.runSql("SELECT MEMBER_STATE FROM performance_schema.replication_group_members WHERE MEMBER_ID = @@server_uuid").fetchOne(); print(r ? r[0] : "ABSENT")' 2>/dev/null || echo INJOIGNABLE)
+                    state=$(msh 'var r = session.runSql("SELECT MEMBER_STATE FROM performance_schema.replication_group_members WHERE MEMBER_ID = @@server_uuid").fetchOne(); print(r ? r[0] : "ABSENT")' 2>/dev/null | awk '{print $NF}' | tail -1 || true)
                     [ "$state" = ONLINE ] && break
-                    echo "MySQL pas encore pret ($state), nouvel essai dans 30 s"; sleep 30
+                    echo "MySQL pas encore pret (${state:-injoignable}), nouvel essai dans 30 s"; sleep 30
                   done
                   [ "$state" = ONLINE ] || { echo "MySQL indisponible : sauvegarde annulee"; exit 1; }
 
