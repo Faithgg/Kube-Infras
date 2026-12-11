@@ -18,6 +18,7 @@ Ansible) ; elle déploie tout le dossier `gitops/apps/`.
 | `kube-app-db` | chart Oracle `mysql-innodbcluster` + `Kube-Infras/helm-values/kube-app-db.yaml` | base MySQL |
 | `kube-app` | `Kube-Infras/charts/kube-app` | application (https://app.51-24-207-119.sslip.io) |
 | `kube-app-db-guard` | `Kube-Infras/k8s/kube-app-db-guard` | CronJob : relance MySQL après un arrêt complet (toutes les 5 min, ne fait rien si la base est ONLINE) |
+| `kube-app-db-backup` | `Kube-Infras/k8s/kube-app-db-backup` | CronJob : sauvegarde quotidienne du schéma `app` sur EFS, 7 jours gardés (voir `docs/runbook-mysql.md`) |
 
 Repartition : **Kube-App** = code + Dockerfile + build GitHub Actions (Docker Hub) ;
 **Kube-Infras** = tout ce qui est Kubernetes (chart, valeurs MySQL, secrets via Ansible).

@@ -1,0 +1,32 @@
+# Volume des sauvegardes MySQL : dossier FIXE sur EFS (/mnt/efs/backups/mysql), a cote des
+# sauvegardes etcd. Volume declare a la main (et non cree par le provisioner) pour que les
+# sauvegardes survivent a tout : suppression du PVC, de l'application Argo CD ou du cluster
+# entier (reset.yml ne touche pas a EFS). Le dossier est cree par Ansible (uid 27 = mysql).
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: kube-app-db-backup
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  capacity: { storage: 5Gi }
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef: { namespace: kube-app, name: kube-app-db-backup }
+  hostPath:
+    path: /mnt/efs/backups/mysql
+    type: Directory          # echec explicite si EFS n'est pas monte
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kube-app-db-backup
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: kube-app-db-backup
+  resources:
+    requests: { storage: 5Gi }

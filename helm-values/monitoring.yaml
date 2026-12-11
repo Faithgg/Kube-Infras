@@ -142,3 +142,21 @@ additionalPrometheusRulesMap:
             labels: { severity: warning }
             annotations:
               summary: "Aucune metrique de sauvegarde etcd (script pas a jour ou textfile collector absent)"
+  mysql-backup:
+    groups:
+      - name: mysql-backup
+        rules:
+          # CronJob kube-app-db-backup (20h, rattrapage au demarrage). Metrique de kube-state-metrics.
+          - alert: MysqlBackupTooOld
+            expr: time() - max(kube_cronjob_status_last_successful_time{namespace="kube-app",cronjob="kube-app-db-backup"}) > 26 * 3600
+            for: 1h
+            labels: { severity: warning }
+            annotations:
+              summary: "Derniere sauvegarde MySQL reussie il y a {{ $value | humanizeDuration }}"
+              description: "Verifier : kubectl -n kube-app get jobs -l app.kubernetes.io/name=kube-app-db-backup ; puis kubectl -n kube-app logs job/<nom>"
+          - alert: MysqlBackupNeverSucceeded
+            expr: absent(kube_cronjob_status_last_successful_time{namespace="kube-app",cronjob="kube-app-db-backup"})
+            for: 26h
+            labels: { severity: warning }
+            annotations:
+              summary: "Aucune sauvegarde MySQL reussie (CronJob kube-app-db-backup absent ou toujours en echec)"

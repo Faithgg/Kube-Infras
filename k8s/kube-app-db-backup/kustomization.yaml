@@ -1,0 +1,12 @@
+# Sauvegarde quotidienne de la base MySQL vers EFS (/mnt/efs/backups/mysql).
+# Deploye par Argo CD (gitops/apps/kube-app-db-backup.yaml). Utilise les Secrets mysql-root
+# et registry-cred, crees par Ansible (jamais dans Git). Restauration : docs/runbook-mysql.md
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kube-app
+resources:
+  - volume.yaml
+  - cronjob.yaml
+labels:
+  - pairs: { app.kubernetes.io/part-of: kubequest }
+    includeSelectors: false

@@ -240,6 +240,16 @@
       changed_when: "'created' in app_secrets.stdout"
       no_log: true
 
+    # Dossier FIXE sur EFS : survit a un reset du cluster. Proprietaire uid 27 (mysql),
+    # l'utilisateur du CronJob kube-app-db-backup (k8s/kube-app-db-backup).
+    - name: Dossier des sauvegardes MySQL sur EFS
+      ansible.builtin.file:
+        path: /mnt/efs/backups/mysql
+        state: directory
+        owner: "27"
+        group: "27"
+        mode: "0750"
+
     - name: Registry pret (deploye par Argo CD)
       ansible.builtin.command: >-
         kubectl --kubeconfig {{ kubeconfig }} -n registry rollout status deployment/registry --timeout=60s

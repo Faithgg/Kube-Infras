@@ -1,0 +1,95 @@
+# Sauvegarde quotidienne de la base de l'application (schema "app") sur EFS.
+#
+# - 20h00 (heure de Paris), avant l'arret des noeuds a 21h. Si le cluster etait eteint,
+#   la sauvegarde manquee est rattrapee au demarrage suivant (startingDeadlineSeconds : 14 h).
+# - Attend que MySQL soit ONLINE (le CronJob kube-app-db-guard le relance le matin).
+# - util.dumpSchemas de MySQL Shell : sauvegarde coherente, compressee, en parallele.
+#   Les utilisateurs ne sont pas sauvegardes : le Job de migration de l'application les recree.
+# - Garde les 7 dernieres sauvegardes completes, supprime une sauvegarde ratee.
+# Restauration : docs/runbook-mysql.md
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kube-app-db-backup
+  labels:
+    app.kubernetes.io/name: kube-app-db-backup
+    app.kubernetes.io/component: database-backup
+spec:
+  schedule: "0 20 * * *"
+  timeZone: Europe/Paris
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 50400
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: kube-app-db-backup
+            app.kubernetes.io/component: database-backup
+        spec:
+          restartPolicy: Never
+          imagePullSecrets: [{ name: registry-cred }]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 27
+            runAsGroup: 27
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: backup
+              # image de l'operateur Oracle (contient mysqlsh), copie ARM64 dans notre registry
+              image: registry.51-24-207-119.sslip.io/mysql/community-operator:26.10.0-2.3.2
+              env:
+                - name: DB_HOST
+                  value: kube-app-db-0.kube-app-db-instances.kube-app.svc.cluster.local
+                - name: DB_SCHEMA
+                  value: app
+                - name: KEEP
+                  value: "7"
+                - name: MYSQLSH_USER_CONFIG_HOME
+                  value: /tmp/mysqlsh
+                - name: DB_USER
+                  valueFrom: { secretKeyRef: { name: mysql-root, key: rootUser } }
+                - name: DB_PASSWORD
+                  valueFrom: { secretKeyRef: { name: mysql-root, key: rootPassword } }
+              command: [bash, -c]
+              args:
+                - |
+                  set -euo pipefail
+                  # mot de passe passe par l'entree standard : jamais visible dans la ligne de commande
+                  msh() { printf '%s\n' "$DB_PASSWORD" | mysqlsh --js --passwords-from-stdin --uri "$DB_USER@$DB_HOST:3306" -e "$1"; }
+
+                  for i in $(seq 1 20); do
+                    state=$(msh 'var r = session.runSql("SELECT MEMBER_STATE FROM performance_schema.replication_group_members WHERE MEMBER_ID = @@server_uuid").fetchOne(); print(r ? r[0] : "ABSENT")' 2>/dev/null || echo INJOIGNABLE)
+                    [ "$state" = ONLINE ] && break
+                    echo "MySQL pas encore pret ($state), nouvel essai dans 30 s"; sleep 30
+                  done
+                  [ "$state" = ONLINE ] || { echo "MySQL indisponible : sauvegarde annulee"; exit 1; }
+
+                  DIR="/backup/$DB_SCHEMA-$(date +%Y%m%d-%H%M%S)"
+                  trap 'rm -rf "$DIR"; echo "Echec : sauvegarde incomplete supprimee"' ERR
+                  echo "Sauvegarde du schema $DB_SCHEMA vers $DIR"
+                  msh "util.dumpSchemas(['$DB_SCHEMA'], '$DIR', {threads: 2, consistent: true, showProgress: false})"
+                  test -f "$DIR/@.done.json"          # marqueur de fin ecrit par MySQL Shell
+                  trap - ERR
+
+                  echo "Sauvegarde terminee : $(du -sh "$DIR" | cut -f1)"
+                  ls -1d /backup/"$DB_SCHEMA"-* | sort | head -n -"$KEEP" | while read -r old; do
+                    echo "Rotation : suppression de $old"; rm -rf "$old"
+                  done
+                  echo "Sauvegardes conservees :"; ls -1 /backup
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 512Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: { drop: [ALL] }
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+          volumes:
+            - name: backup
+              persistentVolumeClaim: { claimName: kube-app-db-backup }
