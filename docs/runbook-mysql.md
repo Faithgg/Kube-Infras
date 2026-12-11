@@ -50,8 +50,18 @@ bash ~/kq/scripts/restore-db.sh --real app-20261211-200000 --confirm   # vraie r
 
 ## Validation
 
+Validé le 2026-12-11 sur le cluster :
+
 | Vérification | Résultat |
 |---|---|
-| Sauvegarde manuelle (`create job --from=cronjob/…`) | à faire |
-| `restore-db.sh --test` | à faire |
-| Alerte `MysqlBackupTooOld` chargée dans Prometheus | à faire |
+| Ansible `--tags kube-app,monitoring` | `failed=0`, dossier `/mnt/efs/backups/mysql` créé |
+| Application Argo CD `kube-app-db-backup` | `Synced` / `Healthy`, PV `Retain` lié au PVC |
+| Sauvegarde manuelle (`create job --from=cronjob/…`) | `Complete` : 1 schéma, 6 tables, 15 lignes, 160 Ko |
+| `restore-db.sh --test` | 6 tables rechargées, mêmes nombres de lignes que la production (`counters : 10 / 10`), schéma de test supprimé : `TEST OK` |
+
+Pièges rencontrés (image de l'opérateur lancée en uid 27) :
+- `HOME=/mysqlsh` n'est pas inscriptible : MySQL Shell ne peut ni écrire son journal ni créer
+  `.mylogin.cnf`. On utilise `HOME=/tmp/mysqlsh` et `--save-passwords=never`.
+- `--passwords-from-stdin` écrit une invite « Please provide the password » collée à la ligne
+  suivante, et la sortie se termine par un retour chariot. L'état du membre est donc extrait
+  avec `grep -oE 'ONLINE|OFFLINE|…'`, et l'invite est retirée des journaux avec `sed`.
