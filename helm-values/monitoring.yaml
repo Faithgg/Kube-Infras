@@ -64,7 +64,7 @@ prometheus-node-exporter:
 
 grafana:
   admin:
-    existingSecret: grafana-admin  # cree par scripts/install-monitoring.sh (mot de passe aleatoire)
+    existingSecret: grafana-admin  # cree par Ansible (mot de passe aleatoire, jamais regenere)
     userKey: admin-user
     passwordKey: admin-password
   persistence:

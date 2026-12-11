@@ -6,7 +6,7 @@ Chaîne : règles Prometheus → **Alertmanager** → webhook → salon Discord.
 > n'envoie rien ; les alertes restent visibles dans Grafana (panneau « Alertes actives »).
 
 Configuration : `helm-values/alertmanager-discord.yaml`, ajouté automatiquement par
-`scripts/install-monitoring.sh` **seulement si** le Secret `monitoring/alertmanager-discord` existe.
+Ansible (rôle `platform`, tag `monitoring`) **seulement si** le Secret `monitoring/alertmanager-discord` existe.
 
 ## 1. Créer le webhook (une fois, dans Discord)
 
@@ -31,10 +31,10 @@ Alertmanager relit le fichier à chaque envoi : pas besoin de redémarrer après
 
 Puis activer la configuration (la première fois seulement) :
 ```bash
-cd ~/kq && ./scripts/install-monitoring.sh     # affiche « Notifications Discord : activees »
+cd ~/kq/ansible && ansible-playbook site.yml --tags monitoring
 ```
 
-Pour désactiver : `kubectl -n monitoring delete secret alertmanager-discord`, puis relancer le script.
+Pour désactiver : `kubectl -n monitoring delete secret alertmanager-discord`, puis relancer la même commande Ansible.
 
 ## 3. Tester
 

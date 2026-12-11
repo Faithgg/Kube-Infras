@@ -11,7 +11,7 @@ Les **données des volumes** (PVC sur `/mnt/efs/k8s`) ne sont pas dans etcd : el
 | Déclenchement | timer systemd `backup-etcd.timer`, tous les jours à 20h30 (Paris) ; `Persistent=true` : une sauvegarde manquée (cluster éteint) est rattrapée au démarrage suivant. Le service attend 60 s après le boot, réessaie toutes les 2 min en cas d'échec (4 fois max), et le script copie sur EFS avec 5 essais |
 | Destination | `/mnt/efs/backups/etcd/etcd-AAAA-MM-JJ-HHMM.db`, 7 dernières conservées |
 | Supervision | métriques `etcd_backup_*` (collecteur textfile de node-exporter), alerte `EtcdBackupTooOld` au-delà de 26 h, panneau « Dernière sauvegarde etcd » dans Grafana |
-| Installation / mise à jour | `scripts/install-backup.sh` sur kube-1 |
+| Installation / mise à jour | Ansible, rôle `etcd_backup` : `ansible-playbook site.yml --tags etcd-backup` (inclus dans `~/kq/kubequest.sh install`) |
 
 Commandes utiles (kube-1) :
 ```bash

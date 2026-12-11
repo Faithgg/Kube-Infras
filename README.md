@@ -11,15 +11,28 @@ qui tournent dessus. L'application elle-même vit dans
 | `k8s/` | Manifests Kubernetes et kustomizations |
 | `charts/` | Chart Helm de l'application (`charts/kube-app`), deploye par Argo CD |
 | `gitops/` | Applications Argo CD : `root.yaml` (installée par Ansible) déploie tout `gitops/apps/` depuis Git |
-| `scripts/` | Sauvegarde etcd, scripts de test |
+| `kubequest.sh` | Point d'entrée unique (installation, état, accès, tests, sauvegarde, reset) |
+| `scripts/` | Sauvegarde etcd, restauration MySQL, build de l'image, scripts de test |
 | `docs/` | Choix techniques (`docs/choix-techniques.md`), inventaire, runbooks, alerting |
 
-Démarrage rapide (depuis kube-1) :
+## Un seul point d'entrée : `kubequest.sh`
+
+À lancer sur kube-1 (session Session Manager, utilisateur `ssm-user`) :
 
 ```bash
-cd ansible
-ansible-playbook site.yml      # ~6 min : cluster + plateforme
+git clone https://github.com/Faithgg/Kube-Infras.git ~/kq   # la première fois
+~/kq/kubequest.sh install    # prérequis + cluster + plateforme (Ansible), puis état et accès
+~/kq/kubequest.sh status     # nœuds, pods en erreur, applications Argo CD, sauvegardes
+~/kq/kubequest.sh access     # URLs et identifiants (Grafana, Argo CD, Headlamp)
+~/kq/kubequest.sh test       # stockage, observabilité, restauration MySQL et etcd
+~/kq/kubequest.sh update     # récupère GitHub et réapplique Ansible
+~/kq/kubequest.sh backup     # sauvegarde MySQL immédiate
+~/kq/kubequest.sh build 1.0.2   # image ARM64 de l'application dans le registry privé
+~/kq/kubequest.sh reset      # détruit le cluster (confirmation demandée)
 ```
+
+Le script ne fait qu'enchaîner des outils standards : Ansible pour l'installation, Argo CD pour
+tout ce qui est dans Git, et les scripts de test de `scripts/`.
 
 Aucun secret n'est stocké en clair dans ce dépôt : les mots de passe sont générés dans
 le cluster.

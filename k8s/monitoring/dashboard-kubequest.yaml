@@ -1,5 +1,5 @@
 # Tableau de bord Grafana du projet, charge automatiquement par le sidecar de Grafana
-# (label grafana_dashboard). Applique par scripts/install-monitoring.sh.
+# (label grafana_dashboard). Applique par Ansible (role platform, tag monitoring).
 apiVersion: v1
 kind: ConfigMap
 metadata:

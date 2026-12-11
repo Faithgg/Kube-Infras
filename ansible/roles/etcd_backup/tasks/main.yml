@@ -1,6 +1,6 @@
 ---
 # Sauvegarde etcd quotidienne vers EFS (KQ-51) : etcdctl/etcdutl a la version d'etcd,
-# script + timer systemd. Remplace scripts/install-backup.sh. Procedure : docs/runbook-etcd.md
+# script + timer systemd. Procedure : docs/runbook-etcd.md
 - name: Version d'etcd du cluster (image du pod statique)
   ansible.builtin.command: >-
     kubectl --kubeconfig {{ kubeconfig }} -n kube-system get pod -l component=etcd

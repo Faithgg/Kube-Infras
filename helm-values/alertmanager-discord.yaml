@@ -1,5 +1,5 @@
 # Notifications Alertmanager -> salon Discord (OPTIONNEL, pas encore active).
-# Fichier de valeurs supplementaire pour kube-prometheus-stack : scripts/install-monitoring.sh
+# Fichier de valeurs supplementaire pour kube-prometheus-stack : Ansible (role platform)
 # l'ajoute (-f) uniquement si le Secret monitoring/alertmanager-discord existe.
 # L'URL du webhook est un secret : jamais dans le depot. Procedure : docs/alerting.md
 alertmanager:

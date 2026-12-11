@@ -72,6 +72,11 @@ tail -f /tmp/site.log
 
 ## Premier lancement (une seule fois par groupe)
 
-1. Sur kube-1 : `./bootstrap-control.sh` (installe ansible-core, crée la clé SSH, la dépose sur EFS).
-2. Sur chaque nœud : `./authorize-key.sh` (autorise la clé pour `ec2-user`).
-3. Vérifier : `ansible all -m ping`.
+Tout passe par `~/kq/kubequest.sh install` (à la racine du dépôt) :
+
+1. il installe ansible-core sur kube-1, crée la clé SSH et la dépose sur EFS avec
+   `authorize-key.sh` (ce que faisait `bootstrap-control.sh`) ;
+2. il vérifie avec `ansible all -m ping` que les 3 nœuds sont joignables. Sinon, il affiche
+   la seule commande manuelle, à lancer **une fois** sur chaque worker via Session Manager :
+   `sudo bash /mnt/efs/authorize-key.sh` (il n'y a pas encore d'accès SSH à ce moment-là) ;
+3. il lance `site.yml`, puis affiche l'état du cluster et les accès.
