@@ -49,12 +49,12 @@ Console d'administration : https://keycloak.51-24-207-119.sslip.io/admin (compte
 | `ansible-playbook site.yml --tags auth` relancé | `failed=0` (idempotent) |
 | Mémoire | Keycloak 539 Mi, PostgreSQL 59 Mi, dex 19 Mi |
 
-## Restaurer la base Keycloak
+## Restaurer la base Keycloak (procédure non encore testée)
 
 ```bash
 kubectl -n auth scale deploy keycloak --replicas=0     # Argo CD le remettra à 1 (selfHeal) : faire vite
-kubectl -n auth exec -i keycloak-db-0 -- pg_restore --clean --if-exists -U keycloak -d keycloak \
-  < /mnt/efs/backups/keycloak/keycloak-AAAAMMJJ-HHMMSS.dump
+sudo cat /mnt/efs/backups/keycloak/keycloak-AAAAMMJJ-HHMMSS.dump \
+  | kubectl -n auth exec -i keycloak-db-0 -- pg_restore --clean --if-exists -U keycloak -d keycloak
 kubectl -n auth rollout restart deploy keycloak
 ```
 
