@@ -30,7 +30,7 @@ esac
 read -r -d '' INNER <<'EOF' || true
 set -euo pipefail
 mkdir -p "$MYSQLSH_USER_CONFIG_HOME"
-msh() { printf '%s\n' "$DB_PASSWORD" | mysqlsh --js --passwords-from-stdin --save-passwords=never --uri "$DB_USER@$DB_HOST:3306" -e "$1" | sed -u "s/^Please provide the password[^:]*: //"; }
+msh() { printf '%s\n' "$DB_PASSWORD" | mysqlsh --js --passwords-from-stdin --save-passwords=never --uri "$DB_USER@$DB_HOST:3306" -e "$1" 2>&1 | sed -u "s/^Please provide the password[^:]*: //"; }
 if [ "$MODE" = --list ]; then
   for d in $(ls -1d /backup/app-* 2>/dev/null | sort); do
     [ -f "$d/@.done.json" ] && ok=complete || ok=INCOMPLETE
