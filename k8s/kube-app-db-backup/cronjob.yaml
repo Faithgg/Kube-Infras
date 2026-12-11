@@ -52,6 +52,8 @@ spec:
                   value: "7"
                 - name: MYSQLSH_USER_CONFIG_HOME
                   value: /tmp/mysqlsh
+                - name: HOME              # /mysqlsh de l'image n'est pas inscriptible par l'uid 27
+                  value: /tmp/mysqlsh
                 - name: DB_USER
                   valueFrom: { secretKeyRef: { name: mysql-root, key: rootUser } }
                 - name: DB_PASSWORD

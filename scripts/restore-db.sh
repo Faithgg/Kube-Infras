@@ -104,6 +104,7 @@ spec:
         - { name: DUMP, value: "$DUMP" }
         - { name: DB_HOST, value: kube-app-db-0.kube-app-db-instances.kube-app.svc.cluster.local }
         - { name: MYSQLSH_USER_CONFIG_HOME, value: /tmp/mysqlsh }
+        - { name: HOME, value: /tmp/mysqlsh }
         - name: DB_USER
           valueFrom: { secretKeyRef: { name: mysql-root, key: rootUser } }
         - name: DB_PASSWORD
