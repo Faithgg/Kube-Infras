@@ -1,0 +1,17 @@
+# Keycloak : fournisseur d'identite (comptes et groupes), deploye par Argo CD
+# (gitops/apps/keycloak.yaml). dex s'appuie dessus pour l'OIDC (helm-values/dex.yaml).
+# Secrets (base, admin, mots de passe, secret du client dex) : crees par Ansible, jamais dans Git.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: auth
+resources:
+  - keycloak.yaml
+# Royaume "kubequest" importe au premier demarrage (rien n'est ecrase s'il existe deja)
+configMapGenerator:
+  - name: keycloak-realm
+    files: [realm-kubequest.json]
+generatorOptions:
+  disableNameSuffixHash: true
+labels:
+  - pairs: { app.kubernetes.io/part-of: kubequest }
+    includeSelectors: false

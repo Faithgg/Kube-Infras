@@ -1,0 +1,68 @@
+{
+  "realm": "kubequest",
+  "displayName": "KubeQuest",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "passwordPolicy": "length(12) and notUsername",
+  "groups": [
+    { "name": "kubequest-admins" },
+    { "name": "kubequest-viewers" }
+  ],
+  "clients": [
+    {
+      "clientId": "dex",
+      "name": "dex (OIDC du cluster)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${DEX_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["https://dex.51-24-207-119.sslip.io/callback"],
+      "webOrigins": [],
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "full.path": "false",
+            "claim.name": "groups",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "kq-admin",
+      "enabled": true,
+      "email": "kq-admin@kubequest.local",
+      "emailVerified": true,
+      "firstName": "KubeQuest",
+      "lastName": "Admin",
+      "groups": ["kubequest-admins"],
+      "credentials": [{ "type": "password", "value": "${KQ_ADMIN_PASSWORD}", "temporary": false }]
+    },
+    {
+      "username": "kq-viewer",
+      "enabled": true,
+      "email": "kq-viewer@kubequest.local",
+      "emailVerified": true,
+      "firstName": "KubeQuest",
+      "lastName": "Lecteur",
+      "groups": ["kubequest-viewers"],
+      "credentials": [{ "type": "password", "value": "${KQ_VIEWER_PASSWORD}", "temporary": false }]
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+# Keycloak 26.8 (image officielle, multi-architecture dont ARM64).
+# Base : schema "keycloak" du cluster MySQL InnoDB deja en place (kube-app-db), cree par
+# Ansible ; il est sauvegarde chaque soir avec la base de l'application (kube-app-db-backup).
+# 1 seul replica (cache local) : les noeuds n'ont qu'environ 1 Go de memoire libre.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels: { app.kubernetes.io/name: keycloak, app.kubernetes.io/component: identity-provider }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }      # jamais deux Keycloak en meme temps (memoire, migrations)
+  selector:
+    matchLabels: { app.kubernetes.io/name: keycloak }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: keycloak, app.kubernetes.io/component: identity-provider }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 0
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.2
+          args: [start, --import-realm]
+          env:
+            - { name: KC_DB, value: mysql }
+            - { name: KC_DB_URL_HOST, value: kube-app-db.kube-app.svc.cluster.local }   # MySQL Router
+            - { name: KC_DB_URL_PORT, value: "3306" }
+            - { name: KC_DB_URL_DATABASE, value: keycloak }
+            - { name: KC_DB_USERNAME, value: keycloak }
+            - name: KC_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: keycloak-db, key: password } }
+            - { name: KC_HOSTNAME, value: https://keycloak.51-24-207-119.sslip.io }
+            - { name: KC_HTTP_ENABLED, value: "true" }        # TLS termine par Traefik
+            - { name: KC_PROXY_HEADERS, value: xforwarded }
+            - { name: KC_HEALTH_ENABLED, value: "true" }
+            - { name: KC_METRICS_ENABLED, value: "true" }
+            - { name: KC_CACHE, value: local }
+            - { name: JAVA_OPTS_KC_HEAP, value: "-XX:MaxRAMPercentage=50 -XX:InitialRAMPercentage=20" }
+            # Administrateur temporaire du royaume "master", cree au tout premier demarrage
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom: { secretKeyRef: { name: keycloak-admin, key: username } }
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: keycloak-admin, key: password } }
+            # Valeurs injectees dans realm-kubequest.json a l'import (${...})
+            - name: DEX_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: keycloak-realm, key: DEX_CLIENT_SECRET } }
+            - name: KQ_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: keycloak-realm, key: KQ_ADMIN_PASSWORD } }
+            - name: KQ_VIEWER_PASSWORD
+              valueFrom: { secretKeyRef: { name: keycloak-realm, key: KQ_VIEWER_PASSWORD } }
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: management, containerPort: 9000 }
+          startupProbe:                 # premier demarrage : build + creation du schema (~ 3-5 min)
+            httpGet: { path: /health/started, port: management }
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /health/ready, port: management }
+            periodSeconds: 15
+          livenessProbe:
+            httpGet: { path: /health/live, port: management }
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: realm, mountPath: /opt/keycloak/data/import, readOnly: true }
+      volumes:
+        - name: realm
+          configMap: { name: keycloak-realm }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  labels: { app.kubernetes.io/name: keycloak }
+spec:
+  selector: { app.kubernetes.io/name: keycloak }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+    - { name: management, port: 9000, targetPort: management }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: keycloak
+  labels: { app.kubernetes.io/name: keycloak }
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [keycloak.51-24-207-119.sslip.io]
+      secretName: keycloak-tls
+  rules:
+    - host: keycloak.51-24-207-119.sslip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: keycloak, port: { name: http } }

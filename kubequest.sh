@@ -92,6 +92,13 @@ cmd_access() {
   echo "Headlamp    : https://headlamp.$IP_DASH.sslip.io"
   echo "  jeton lecture seule (1 h) : kubectl -n headlamp create token headlamp-viewer"
   echo "  jeton admin (1 h)         : kubectl -n headlamp create token headlamp-admin"
+  echo "Keycloak    : https://keycloak.$IP_DASH.sslip.io/admin   (console d'administration)"
+  echo "  utilisateur : admin"
+  echo "  mot de passe: $(kubectl -n auth get secret keycloak-admin -o jsonpath='{.data.password}' | base64 -d)"
+  echo "  comptes OIDC (royaume kubequest) :"
+  echo "    kq-admin  : $(kubectl -n auth get secret keycloak-realm -o jsonpath='{.data.KQ_ADMIN_PASSWORD}' | base64 -d)"
+  echo "    kq-viewer : $(kubectl -n auth get secret keycloak-realm -o jsonpath='{.data.KQ_VIEWER_PASSWORD}' | base64 -d)"
+  echo "dex (OIDC)  : https://dex.$IP_DASH.sslip.io/.well-known/openid-configuration"
 }
 
 cmd_test() {

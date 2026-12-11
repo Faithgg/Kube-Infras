@@ -1,0 +1,22 @@
+# Keycloak (fournisseur d'identite), deploye depuis k8s/keycloak/. Secrets et schema MySQL
+# crees par Ansible (tag auth).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: keycloak
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Faithgg/Kube-Infras.git
+    targetRevision: main
+    path: k8s/keycloak
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: auth
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]
+    retry:
+      limit: 10
+      backoff: { duration: 1m, factor: 2, maxDuration: 10m }

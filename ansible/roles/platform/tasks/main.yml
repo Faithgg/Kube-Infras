@@ -3,7 +3,7 @@
 # Chaque bloc a un tag : ansible-playbook site.yml --tags monitoring (par exemple).
 
 - name: Helm installe en version figee
-  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp, argocd, kube-app]
+  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp, argocd, kube-app, auth]
   block:
     - name: Version de Helm presente
       ansible.builtin.command: helm version --short
@@ -283,9 +283,78 @@
         $K -n {{ app_ns }} wait --for=condition=complete job/mysql-image-mirror --timeout=15m
       args: { executable: /bin/bash }
 
+# ---------------------------------------------------------------- authentification (Keycloak + dex)
+# Keycloak (k8s/keycloak) et dex (helm-values/dex.yaml) sont deployes par Argo CD. Ansible prepare
+# ce qu'on ne met pas dans Git : les secrets (generes une seule fois) et le schema MySQL de Keycloak.
+- name: Authentification OIDC (secrets Keycloak et dex, schema MySQL)
+  tags: [auth]
+  block:
+    - name: Namespace auth
+      ansible.builtin.shell: >-
+        kubectl --kubeconfig {{ kubeconfig }} create namespace auth --dry-run=client -o yaml
+        | kubectl --kubeconfig {{ kubeconfig }} apply -f -
+      register: ns_auth
+      changed_when: "' created' in ns_auth.stdout"
+
+    # keycloak-db     : mot de passe de l'utilisateur MySQL "keycloak"
+    # keycloak-admin  : administrateur du royaume master (console d'administration)
+    # keycloak-realm  : secret du client "dex" + mots de passe des comptes kq-admin et kq-viewer
+    # dex-secrets     : le meme secret client cote dex + secrets des clients Argo CD, Grafana, Headlamp
+    - name: Secrets de Keycloak et dex
+      ansible.builtin.shell: |
+        set -euo pipefail
+        K="kubectl --kubeconfig {{ kubeconfig }} -n auth"
+        r() { openssl rand -hex 20; }
+        $K get secret keycloak-db >/dev/null 2>&1 || $K create secret generic keycloak-db --from-literal=password="$(r)"
+        $K get secret keycloak-admin >/dev/null 2>&1 || $K create secret generic keycloak-admin \
+          --from-literal=username=admin --from-literal=password="$(r)"
+        if ! $K get secret keycloak-realm >/dev/null 2>&1; then
+          DEX="$(r)"
+          $K create secret generic keycloak-realm --from-literal=DEX_CLIENT_SECRET="$DEX" \
+            --from-literal=KQ_ADMIN_PASSWORD="$(r)" --from-literal=KQ_VIEWER_PASSWORD="$(r)"
+          $K delete secret dex-secrets --ignore-not-found
+          $K create secret generic dex-secrets --from-literal=KEYCLOAK_CLIENT_SECRET="$DEX" \
+            --from-literal=ARGOCD_CLIENT_SECRET="$(r)" --from-literal=GRAFANA_CLIENT_SECRET="$(r)" \
+            --from-literal=HEADLAMP_CLIENT_SECRET="$(r)"
+        fi
+      args: { executable: /bin/bash }
+      register: auth_secrets
+      changed_when: "'created' in auth_secrets.stdout"
+      no_log: true
+
+    # Schema et utilisateur "keycloak" dans le cluster InnoDB de l'application. La table
+    # DATABASECHANGELOG (Liquibase) est creee a l'avance AVEC une cle primaire : la Group
+    # Replication refuse d'ecrire dans une table sans cle primaire, et Liquibase la cree sans.
+    - name: Schema MySQL de Keycloak (attend que MySQL soit ONLINE)
+      ansible.builtin.shell: |
+        set -euo pipefail
+        K="kubectl --kubeconfig {{ kubeconfig }}"
+        ROOT="$($K -n {{ app_ns }} get secret mysql-root -o jsonpath='{.data.rootPassword}' | base64 -d)"
+        KC="$($K -n auth get secret keycloak-db -o jsonpath='{.data.password}' | base64 -d)"
+        { printf '%s\n' "$ROOT"; cat <<SQL
+        CREATE DATABASE IF NOT EXISTS keycloak;
+        CREATE USER IF NOT EXISTS 'keycloak'@'%' IDENTIFIED BY '$KC';
+        ALTER USER 'keycloak'@'%' IDENTIFIED BY '$KC';
+        GRANT ALL PRIVILEGES ON keycloak.* TO 'keycloak'@'%';
+        CREATE TABLE IF NOT EXISTS keycloak.DATABASECHANGELOG (
+          ID VARCHAR(255) NOT NULL, AUTHOR VARCHAR(255) NOT NULL, FILENAME VARCHAR(255) NOT NULL,
+          DATEEXECUTED DATETIME NOT NULL, ORDEREXECUTED INT NOT NULL, EXECTYPE VARCHAR(10) NOT NULL,
+          MD5SUM VARCHAR(35) NULL, DESCRIPTION VARCHAR(255) NULL, COMMENTS VARCHAR(255) NULL,
+          TAG VARCHAR(255) NULL, LIQUIBASE VARCHAR(20) NULL, CONTEXTS VARCHAR(255) NULL,
+          LABELS VARCHAR(255) NULL, DEPLOYMENT_ID VARCHAR(10) NULL,
+          PRIMARY KEY (ID, AUTHOR, FILENAME));
+        SQL
+        } | $K -n {{ app_ns }} exec -i kube-app-db-0 -c mysql -- bash -c 'read -r P; MYSQL_PWD="$P" mysql -uroot'
+      args: { executable: /bin/bash }
+      register: kc_schema
+      retries: 20
+      delay: 30
+      until: kc_schema.rc == 0
+      no_log: true
+
 # ---------------------------------------------------------------- verifications
 - name: Verifications finales
-  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp, argocd, kube-app]
+  tags: [storage, metrics-server, traefik, cert-manager, monitoring, headlamp, argocd, kube-app, auth]
   block:
     - name: Tous les Deployments disponibles
       ansible.builtin.command: kubectl --kubeconfig {{ kubeconfig }} wait --for=condition=Available deployment --all -A --timeout=600s

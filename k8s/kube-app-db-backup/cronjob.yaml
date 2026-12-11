@@ -46,8 +46,8 @@ spec:
               env:
                 - name: DB_HOST
                   value: kube-app-db-0.kube-app-db-instances.kube-app.svc.cluster.local
-                - name: DB_SCHEMA
-                  value: app
+                - name: DB_SCHEMAS
+                  value: app keycloak
                 - name: KEEP
                   value: "7"
                 - name: MYSQLSH_USER_CONFIG_HOME
@@ -73,16 +73,18 @@ spec:
                   done
                   [ "$state" = ONLINE ] || { echo "MySQL indisponible : sauvegarde annulee"; exit 1; }
 
-                  DIR="/backup/$DB_SCHEMA-$(date +%Y%m%d-%H%M%S)"
-                  trap 'rm -rf "$DIR"; echo "Echec : sauvegarde incomplete supprimee"' ERR
-                  echo "Sauvegarde du schema $DB_SCHEMA vers $DIR"
-                  msh "util.dumpSchemas(['$DB_SCHEMA'], '$DIR', {threads: 2, consistent: true, showProgress: false})"
-                  test -f "$DIR/@.done.json"          # marqueur de fin ecrit par MySQL Shell
-                  trap - ERR
-
-                  echo "Sauvegarde terminee : $(du -sh "$DIR" | cut -f1)"
-                  ls -1d /backup/"$DB_SCHEMA"-* | sort | head -n -"$KEEP" | while read -r old; do
-                    echo "Rotation : suppression de $old"; rm -rf "$old"
+                  # Un dossier par schema : app (Kube-App) et keycloak (comptes et groupes)
+                  for SCHEMA in $DB_SCHEMAS; do
+                    DIR="/backup/$SCHEMA-$(date +%Y%m%d-%H%M%S)"
+                    trap 'rm -rf "$DIR"; echo "Echec : sauvegarde incomplete supprimee"' ERR
+                    echo "Sauvegarde du schema $SCHEMA vers $DIR"
+                    msh "util.dumpSchemas(['$SCHEMA'], '$DIR', {threads: 2, consistent: true, showProgress: false})"
+                    test -f "$DIR/@.done.json"          # marqueur de fin ecrit par MySQL Shell
+                    trap - ERR
+                    echo "Sauvegarde terminee : $(du -sh "$DIR" | cut -f1)"
+                    ls -1d /backup/"$SCHEMA"-* | sort | head -n -"$KEEP" | while read -r old; do
+                      echo "Rotation : suppression de $old"; rm -rf "$old"
+                    done
                   done
                   echo "Sauvegardes conservees :"; ls -1 /backup
               resources:

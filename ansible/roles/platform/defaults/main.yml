@@ -43,6 +43,8 @@ public_urls:
   - https://grafana.{{ public_ip | replace('.', '-') }}.sslip.io/login
   - https://headlamp.{{ public_ip | replace('.', '-') }}.sslip.io/
   - https://argocd.{{ public_ip | replace('.', '-') }}.sslip.io/
+  - https://keycloak.{{ public_ip | replace('.', '-') }}.sslip.io/realms/kubequest/.well-known/openid-configuration
+  - https://dex.{{ public_ip | replace('.', '-') }}.sslip.io/.well-known/openid-configuration
 
 # Depots Git lus par Argo CD (Faithgg/Kube-Infras, Faithgg/Kube-App) : publics, donc lus en
 # HTTPS sans identifiant ; aucun secret n'est stocke dans les depots. Voir docs/gitops.md.

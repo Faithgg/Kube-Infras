@@ -1,0 +1,27 @@
+# dex (OIDC du cluster, federe a Keycloak) : chart OFFICIEL dexidp/dex, valeurs dans
+# helm-values/dex.yaml de CE depot. Secret dex-secrets cree par Ansible (tag auth).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dex
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://charts.dexidp.io
+      chart: dex
+      targetRevision: 0.26.0
+      helm:
+        valueFiles: [$values/helm-values/dex.yaml]
+    - repoURL: https://github.com/Faithgg/Kube-Infras.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: auth
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]
+    retry:
+      limit: 10
+      backoff: { duration: 1m, factor: 2, maxDuration: 10m }

@@ -1,0 +1,72 @@
+# dex — chart officiel dexidp/dex 0.26.0 (dex v2.46.0), deploye par Argo CD (gitops/apps/dex.yaml).
+# Point d'entree OIDC unique du cluster : les outils (Argo CD, Grafana, Headlamp, kubectl)
+# parlent a dex, et dex delegue la connexion a Keycloak (k8s/keycloak).
+# Les secrets ($VARIABLE) viennent du Secret dex-secrets, cree par Ansible : rien dans Git.
+
+podLabels:
+  app.kubernetes.io/part-of: kubequest
+deploymentLabels:
+  app.kubernetes.io/part-of: kubequest
+
+envFrom:
+  - secretRef: { name: dex-secrets }
+
+config:
+  issuer: https://dex.51-24-207-119.sslip.io
+  storage:
+    type: kubernetes            # etat de dex dans des ressources du cluster (pas de base en plus)
+    config: { inCluster: true }
+  oauth2:
+    skipApprovalScreen: true
+  connectors:
+    - type: oidc
+      id: keycloak
+      name: Keycloak
+      config:
+        issuer: https://keycloak.51-24-207-119.sslip.io/realms/kubequest
+        clientID: dex
+        clientSecret: $KEYCLOAK_CLIENT_SECRET
+        redirectURI: https://dex.51-24-207-119.sslip.io/callback
+        scopes: [openid, profile, email]
+        insecureEnableGroups: true      # reprend le claim "groups" fourni par Keycloak
+        userNameKey: preferred_username
+  staticClients:
+    - id: argocd
+      name: Argo CD
+      secretEnv: ARGOCD_CLIENT_SECRET
+      redirectURIs: [https://argocd.51-24-207-119.sslip.io/auth/callback]
+    - id: grafana
+      name: Grafana
+      secretEnv: GRAFANA_CLIENT_SECRET
+      redirectURIs: [https://grafana.51-24-207-119.sslip.io/login/generic_oauth]
+    - id: headlamp
+      name: Headlamp
+      secretEnv: HEADLAMP_CLIENT_SECRET
+      redirectURIs: [https://headlamp.51-24-207-119.sslip.io/oidc-callback]
+    - id: kubernetes                    # kubectl (plugin kubelogin), client public
+      name: kubectl
+      public: true
+      redirectURIs: [http://localhost:8000, http://localhost:18000]
+
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { memory: 128Mi }
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities: { drop: [ALL] }
+  runAsNonRoot: true
+
+ingress:
+  enabled: true
+  className: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: dex.51-24-207-119.sslip.io
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: dex-tls
+      hosts: [dex.51-24-207-119.sslip.io]
