@@ -5,6 +5,8 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: auth
 resources:
+  - postgres.yaml
+  - keycloak-db-backup.yaml
   - keycloak.yaml
 # Royaume "kubequest" importe au premier demarrage (rien n'est ecrase s'il existe deja)
 configMapGenerator:

@@ -1,6 +1,5 @@
 # Keycloak 26.8 (image officielle, multi-architecture dont ARM64).
-# Base : schema "keycloak" du cluster MySQL InnoDB deja en place (kube-app-db), cree par
-# Ansible ; il est sauvegarde chaque soir avec la base de l'application (kube-app-db-backup).
+# Base : PostgreSQL dedie (postgres.yaml), sauvegarde chaque soir (keycloak-db-backup.yaml).
 # 1 seul replica (cache local) : les noeuds n'ont qu'environ 1 Go de memoire libre.
 apiVersion: apps/v1
 kind: Deployment
@@ -26,9 +25,9 @@ spec:
           image: quay.io/keycloak/keycloak:26.8.2
           args: [start, --import-realm]
           env:
-            - { name: KC_DB, value: mysql }
-            - { name: KC_DB_URL_HOST, value: kube-app-db.kube-app.svc.cluster.local }   # MySQL Router
-            - { name: KC_DB_URL_PORT, value: "3306" }
+            - { name: KC_DB, value: postgres }
+            - { name: KC_DB_URL_HOST, value: keycloak-db }
+            - { name: KC_DB_URL_PORT, value: "5432" }
             - { name: KC_DB_URL_DATABASE, value: keycloak }
             - { name: KC_DB_USERNAME, value: keycloak }
             - name: KC_DB_PASSWORD

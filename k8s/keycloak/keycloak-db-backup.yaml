@@ -1,0 +1,90 @@
+# Sauvegarde quotidienne de la base Keycloak (comptes, groupes, clients) vers EFS :
+# /mnt/efs/backups/keycloak/keycloak-AAAAMMJJ-HHMMSS.dump (format pg_dump custom), 7 gardees.
+# Dossier fixe hors du stockage dynamique : survit a un reset du cluster.
+# Restauration : pg_restore --clean -d keycloak <fichier> (voir docs/auth.md).
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: keycloak-db-backup
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  capacity: { storage: 2Gi }
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef: { namespace: auth, name: keycloak-db-backup }
+  hostPath: { path: /mnt/efs/backups/keycloak, type: Directory }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: keycloak-db-backup
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: keycloak-db-backup
+  resources:
+    requests: { storage: 2Gi }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: keycloak-db-backup
+  labels: { app.kubernetes.io/name: keycloak-db-backup }
+spec:
+  schedule: "5 20 * * *"
+  timeZone: Europe/Paris
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 50400        # rattrape la sauvegarde manquee au prochain demarrage
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: { app.kubernetes.io/name: keycloak-db-backup }
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 70
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: backup
+              image: postgres:17.12-alpine
+              env:
+                - { name: PGHOST, value: keycloak-db }
+                - { name: PGUSER, value: keycloak }
+                - { name: PGDATABASE, value: keycloak }
+                - { name: KEEP, value: "7" }
+                - name: PGPASSWORD
+                  valueFrom: { secretKeyRef: { name: keycloak-db, key: password } }
+              command: [sh, -c]
+              args:
+                - |
+                  set -eu
+                  until pg_isready -q; do echo "PostgreSQL pas encore pret, nouvel essai dans 15 s"; sleep 15; done
+                  F="/backup/keycloak-$(date +%Y%m%d-%H%M%S).dump"
+                  pg_dump -Fc -f "$F.tmp" && mv "$F.tmp" "$F" || { rm -f "$F.tmp"; echo "Echec de la sauvegarde"; exit 1; }
+                  pg_restore -l "$F" > /dev/null          # le fichier est lisible
+                  echo "Sauvegarde terminee : $F ($(du -h "$F" | cut -f1))"
+                  ls -1 /backup/keycloak-*.dump | sort | head -n -"$KEEP" | while read -r old; do
+                    echo "Rotation : suppression de $old"; rm -f "$old"
+                  done
+                  echo "Sauvegardes conservees :"; ls -1 /backup
+              resources:
+                requests: { cpu: 20m, memory: 32Mi }
+                limits: { memory: 128Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: { drop: [ALL] }
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+          volumes:
+            - name: backup
+              persistentVolumeClaim: { claimName: keycloak-db-backup }

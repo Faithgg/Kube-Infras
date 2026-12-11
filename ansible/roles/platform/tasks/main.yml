@@ -285,8 +285,8 @@
 
 # ---------------------------------------------------------------- authentification (Keycloak + dex)
 # Keycloak (k8s/keycloak) et dex (helm-values/dex.yaml) sont deployes par Argo CD. Ansible prepare
-# ce qu'on ne met pas dans Git : les secrets (generes une seule fois) et le schema MySQL de Keycloak.
-- name: Authentification OIDC (secrets Keycloak et dex, schema MySQL)
+# ce qu'on ne met pas dans Git : les secrets (generes une seule fois) et le dossier de sauvegarde.
+- name: Authentification OIDC (secrets Keycloak et dex, dossier de sauvegarde)
   tags: [auth]
   block:
     - name: Namespace auth
@@ -296,7 +296,7 @@
       register: ns_auth
       changed_when: "' created' in ns_auth.stdout"
 
-    # keycloak-db     : mot de passe de l'utilisateur MySQL "keycloak"
+    # keycloak-db     : mot de passe de la base PostgreSQL de Keycloak
     # keycloak-admin  : administrateur du royaume master (console d'administration)
     # keycloak-realm  : secret du client "dex" + mots de passe des comptes kq-admin et kq-viewer
     # dex-secrets     : le meme secret client cote dex + secrets des clients Argo CD, Grafana, Headlamp
@@ -322,35 +322,15 @@
       changed_when: "'created' in auth_secrets.stdout"
       no_log: true
 
-    # Schema et utilisateur "keycloak" dans le cluster InnoDB de l'application. La table
-    # DATABASECHANGELOG (Liquibase) est creee a l'avance AVEC une cle primaire : la Group
-    # Replication refuse d'ecrire dans une table sans cle primaire, et Liquibase la cree sans.
-    - name: Schema MySQL de Keycloak (attend que MySQL soit ONLINE)
-      ansible.builtin.shell: |
-        set -euo pipefail
-        K="kubectl --kubeconfig {{ kubeconfig }}"
-        ROOT="$($K -n {{ app_ns }} get secret mysql-root -o jsonpath='{.data.rootPassword}' | base64 -d)"
-        KC="$($K -n auth get secret keycloak-db -o jsonpath='{.data.password}' | base64 -d)"
-        { printf '%s\n' "$ROOT"; cat <<SQL
-        CREATE DATABASE IF NOT EXISTS keycloak;
-        CREATE USER IF NOT EXISTS 'keycloak'@'%' IDENTIFIED BY '$KC';
-        ALTER USER 'keycloak'@'%' IDENTIFIED BY '$KC';
-        GRANT ALL PRIVILEGES ON keycloak.* TO 'keycloak'@'%';
-        CREATE TABLE IF NOT EXISTS keycloak.DATABASECHANGELOG (
-          ID VARCHAR(255) NOT NULL, AUTHOR VARCHAR(255) NOT NULL, FILENAME VARCHAR(255) NOT NULL,
-          DATEEXECUTED DATETIME NOT NULL, ORDEREXECUTED INT NOT NULL, EXECTYPE VARCHAR(10) NOT NULL,
-          MD5SUM VARCHAR(35) NULL, DESCRIPTION VARCHAR(255) NULL, COMMENTS VARCHAR(255) NULL,
-          TAG VARCHAR(255) NULL, LIQUIBASE VARCHAR(20) NULL, CONTEXTS VARCHAR(255) NULL,
-          LABELS VARCHAR(255) NULL, DEPLOYMENT_ID VARCHAR(10) NULL,
-          PRIMARY KEY (ID, AUTHOR, FILENAME));
-        SQL
-        } | $K -n {{ app_ns }} exec -i kube-app-db-0 -c mysql -- bash -c 'read -r P; MYSQL_PWD="$P" mysql -uroot'
-      args: { executable: /bin/bash }
-      register: kc_schema
-      retries: 20
-      delay: 30
-      until: kc_schema.rc == 0
-      no_log: true
+    # Dossier FIXE sur EFS pour les sauvegardes de la base Keycloak (CronJob keycloak-db-backup,
+    # uid 70 = postgres) : survit a un reset du cluster.
+    - name: Dossier des sauvegardes Keycloak sur EFS
+      ansible.builtin.file:
+        path: /mnt/efs/backups/keycloak
+        state: directory
+        owner: "70"
+        group: "70"
+        mode: "0750"
 
 # ---------------------------------------------------------------- verifications
 - name: Verifications finales

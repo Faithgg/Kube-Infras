@@ -47,7 +47,7 @@ spec:
                 - name: DB_HOST
                   value: kube-app-db-0.kube-app-db-instances.kube-app.svc.cluster.local
                 - name: DB_SCHEMAS
-                  value: app keycloak
+                  value: app
                 - name: KEEP
                   value: "7"
                 - name: MYSQLSH_USER_CONFIG_HOME
@@ -73,7 +73,7 @@ spec:
                   done
                   [ "$state" = ONLINE ] || { echo "MySQL indisponible : sauvegarde annulee"; exit 1; }
 
-                  # Un dossier par schema : app (Kube-App) et keycloak (comptes et groupes)
+                  # Un dossier par schema (aujourd'hui : app)
                   for SCHEMA in $DB_SCHEMAS; do
                     DIR="/backup/$SCHEMA-$(date +%Y%m%d-%H%M%S)"
                     trap 'rm -rf "$DIR"; echo "Echec : sauvegarde incomplete supprimee"' ERR
